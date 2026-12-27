@@ -23,44 +23,8 @@ end
 repeat task.wait() until game:GetService('Players').LocalPlayer
     and game:GetService('Players').LocalPlayer:FindFirstChildOfClass('PlayerGui')
 
--- 1. Load the library + addons -------------------------------------------------
--- Menu library: Crescent (our own look, same function names as LinoriaLib) when
--- getgenv().HubUI == 'crescent' is set before running, LinoriaLib otherwise. If
--- Crescent fails to load, the hub falls back to LinoriaLib so the menu always opens.
-local Library, ThemeManager, SaveManager
-do
-    local function loadFrom(base)
-        local lib = loadstring(game:HttpGet(base .. 'Library.lua'))()
-        local tm = loadstring(game:HttpGet(base .. 'addons/ThemeManager.lua'))()
-        local sm = loadstring(game:HttpGet(base .. 'addons/SaveManager.lua'))()
-        return lib, tm, sm
-    end
-    if getgenv().HubUI == 'crescent' then
-        -- newest push, past raw GitHub's 5-minute cache of 'main'
-        local repo = 'zambiiezz123/test'
-        local okRef, ref = pcall(function()
-            return (game:HttpGet('https://github.com/' .. repo .. '.git/info/refs?service=git-upload-pack'):match('(%x+) refs/heads/main') or ''):sub(-40)
-        end)
-        if not okRef or type(ref) ~= 'string' or #ref ~= 40 then ref = 'main' end
-        local ok, a, b, c = pcall(loadFrom, 'https://raw.githubusercontent.com/' .. repo .. '/' .. ref .. '/crescent/')
-        if ok and type(a) == 'table' and type(b) == 'table' and type(c) == 'table' then
-            Library, ThemeManager, SaveManager = a, b, c
-        else
-            warn('[Reverie] Crescent did not load, using LinoriaLib instead: ' .. tostring(a))
-            local stray = getgenv().Library
-            if type(stray) == 'table' and stray.Version and not stray.Unloaded then pcall(stray.Unload, stray) end
-        end
-    end
-    if not Library then
-        Library, ThemeManager, SaveManager = loadFrom('https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/')
-    end
-end
-
--- Expose an unload hook so the NEXT injection can clean us up.
-getgenv().GameTestMenu_Unload = function() Library:Unload() end
-
 -- ============================================================================
--- 1.5 GAME HUB: detect the current experience, route to that game's module
+-- 1. GAME HUB: detect the current experience, route to that game's module
 -- ============================================================================
 -- This one script is a HUB - it only builds the features for the game you are
 -- actually in. Matching is by the current place's PlaceId OR its GameId (the
@@ -148,6 +112,43 @@ do
     end
     print(('[Reverie] PlaceId=%d GameId(universe)=%d -> module: %s (matched by %s)'):format(pid, uid, HUB_CURRENT, how))
 end
+
+-- 1.5 Load the library + addons -------------------------------------------------
+-- Menu library: Crescent (our own look, same function names as LinoriaLib) when
+-- getgenv().HubUI == 'crescent' is set before running, or in Requiem unless HubUI
+-- says 'linoria' (user's choice, 2026-12-27). LinoriaLib otherwise. If
+-- Crescent fails to load, the hub falls back to LinoriaLib so the menu always opens.
+local Library, ThemeManager, SaveManager
+do
+    local function loadFrom(base)
+        local lib = loadstring(game:HttpGet(base .. 'Library.lua'))()
+        local tm = loadstring(game:HttpGet(base .. 'addons/ThemeManager.lua'))()
+        local sm = loadstring(game:HttpGet(base .. 'addons/SaveManager.lua'))()
+        return lib, tm, sm
+    end
+    if (getgenv().HubUI or HUB_CURRENT == 'requiem' and 'crescent') == 'crescent' then
+        -- newest push, past raw GitHub's 5-minute cache of 'main'
+        local repo = 'zambiiezz123/test'
+        local okRef, ref = pcall(function()
+            return (game:HttpGet('https://github.com/' .. repo .. '.git/info/refs?service=git-upload-pack'):match('(%x+) refs/heads/main') or ''):sub(-40)
+        end)
+        if not okRef or type(ref) ~= 'string' or #ref ~= 40 then ref = 'main' end
+        local ok, a, b, c = pcall(loadFrom, 'https://raw.githubusercontent.com/' .. repo .. '/' .. ref .. '/crescent/')
+        if ok and type(a) == 'table' and type(b) == 'table' and type(c) == 'table' then
+            Library, ThemeManager, SaveManager = a, b, c
+        else
+            warn('[Reverie] Crescent did not load, using LinoriaLib instead: ' .. tostring(a))
+            local stray = getgenv().Library
+            if type(stray) == 'table' and stray.Version and not stray.Unloaded then pcall(stray.Unload, stray) end
+        end
+    end
+    if not Library then
+        Library, ThemeManager, SaveManager = loadFrom('https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/')
+    end
+end
+
+-- Expose an unload hook so the NEXT injection can clean us up.
+getgenv().GameTestMenu_Unload = function() Library:Unload() end
 
 -- Non-roguecopy games build their OWN self-contained menu here and RETURN, so
 -- none of the Rogue Lineage code further down runs for them. As Forgotten Stories
@@ -9763,13 +9764,17 @@ if HUB_CURRENT ~= 'roguecopy' then
             do
                 local Box = Tabs.Combat:AddLeftGroupbox('Auto parry')
                 Box:AddToggle('RQParry', { Text = 'Auto parry', Default = false, Tooltip = 'Presses block for you right before a hit lands. Does nothing while you hold block yourself.' })
-                    :AddKeyPicker('RQParryKey', { Default = 'None', SyncToggleState = true, Mode = 'Toggle', Text = 'Auto parry' })
+                    :AddKeyPicker('RQParryKey', { Default = 'None', SyncToggleState = true, Mode = 'Toggle', Text = 'Auto parry', AlwaysList = true }) -- AlwaysList: Crescent only
+                -- The keybind list shows whether auto parry is on.
+                if Library.SetPref then Library:SetPref('keybinds', true) elseif Library.KeybindFrame then Library.KeybindFrame.Visible = true end
                 Box:AddToggle('RQParryMobs', { Text = 'Mobs and bosses', Default = true })
                 Box:AddToggle('RQParryPlayers', { Text = 'Players', Default = false, Tooltip = 'Riskier: people notice, record and report it. Your squad is left out.' })
                 Box:AddToggle('RQParryFront', { Text = 'Only attacks from the front', Default = true })
+                Box:AddToggle('RQParryM1', { Text = 'Parry before my M1s', Default = true, Tooltip = 'Your clicks do nothing for the moment before a hit lands, because the game takes no parry in the middle of your own swing.' })
                 Box:AddSlider('RQParryReach', { Text = 'Reach', Default = 12, Min = 4, Max = 40, Rounding = 0, Suffix = ' studs', Tooltip = 'How close an attacker has to be. Big mobs reach further by themselves.' })
                 Box:AddSlider('RQParryEarly', { Text = 'Press early', Default = 80, Min = 0, Max = 250, Rounding = 0, Suffix = ' ms', Tooltip = 'On top of your ping. Raise it if the hit lands first, lower it if you parry too soon.' })
-                Box:AddSlider('RQParryChance', { Text = 'Parry chance', Default = 100, Min = 10, Max = 100, Rounding = 0, Suffix = '%' })
+                Box:AddSlider('RQParryVary', { Text = 'Random timing', Default = 25, Min = 0, Max = 60, Rounding = 0, Suffix = ' ms', Tooltip = 'Presses up to this much earlier or later each time, so the timing is not always the same. Costs some Perfects. 0 = off.' })
+                Box:AddSlider('RQParryChance', { Text = 'Parry chance', Default = 85, Min = 10, Max = 100, Rounding = 0, Suffix = '%', Tooltip = 'How many attacks it goes for. The rest is let through.' })
                 local Side = Tabs.Combat:AddRightGroupbox('How it went')
                 local Last, Count = Side:AddLabel('Nothing yet', true), Side:AddLabel('Parried 0 of 0')
 
@@ -9778,7 +9783,13 @@ if HUB_CURRENT ~= 'roguecopy' then
                 -- Heavy attacks: the game's own numbers (Dictionaries.CriticalConfig), R6 and R15 animations.
                 for id, at in pairs({ ['81245874952280'] = 0.8, ['72617477186852'] = 0.8, ['129322867576907'] = 0.6, ['140611101381070'] = 0.6,
                     ['92944766412243'] = 0.85, ['86666295128834'] = 0.85, ['99699159294015'] = 0.85, ['136932238120746'] = 0.85 }) do
-                    HITS[id] = { how = 'game', times = { at } }
+                    HITS[id] = { how = 'game', times = { at }, dash = true } -- that is when they dash at you, the blow lands on arrival
+                end
+                -- Staggers, dashes and rolls: never attacks.
+                for id in ([[135600323261534 110286676402736 95676334581976 117140727732470 96266365766770 103938250932893 105970728064385 126505905273926
+                    103387892631060 84314242684475 124488863506491 131228206668200 127519385235206 74829420042241 140627585681594 72415425414724 75732619103620
+                    132088293618390 76892383830454 86484833269684 77984100192587 91643917845157 88896553898274 71243971831080 95914945963106 113158737498042]]):gmatch('%d+') do
+                    HITS[id] = { how = 'no attack', times = {} }
                 end
                 local function remember(id, at, how)
                     local known = HITS[id]
@@ -9798,9 +9809,9 @@ if HUB_CURRENT ~= 'roguecopy' then
                 end
 
                 -- ---- pressing block
-                local function blockAction()
+                local function blockAction(which)
                     local at = RepStorage
-                    for _, name in ipairs({ 'Libraries', 'InputManager', 'Context', 'Base', 'Block' }) do at = at and at:FindFirstChild(name) end
+                    for _, name in ipairs({ 'Libraries', 'InputManager', 'Context', 'Base', which or 'Block' }) do at = at and at:FindFirstChild(name) end
                     return at, at and at:FindFirstChildOfClass('InputBinding')
                 end
                 local function sendKey(down, key)
@@ -9823,6 +9834,14 @@ if HUB_CURRENT ~= 'roguecopy' then
                     local act, key = blockAction()
                     if not act or key and UIS:IsKeyDown(key.KeyCode) then return end -- you took over: letting go of the key ends it
                     pcall(function() act:Fire(false) end)
+                end
+
+                -- Your M1s wait while a hit is about to land. Only the click is switched off, and never while it is down.
+                local paused -- the M1 input we switched off
+                local function pauseM1(want)
+                    if paused and not want then paused.Enabled = true; paused = nil end
+                    local act = want and not paused and blockAction('LeftClick')
+                    if act and act.Enabled and not act:GetState() then act.Enabled = false; paused = act end
                 end
 
                 -- ---- who can hit us (4 times a second)
@@ -9857,7 +9876,7 @@ if HUB_CURRENT ~= 'roguecopy' then
                     return v.Magnitude > 0.01 and v.Unit or nil
                 end
                 -- Will this attack reach us, in so many seconds?
-                local function coming(t, me, left)
+                local function coming(t, me, left, extra)
                     local away = me.Position - t.root.Position
                     local far, dir = away.Magnitude, flat(away)
                     local size = math.clamp(t.root.Size.Y / 2, 1, 4)
@@ -9867,12 +9886,12 @@ if HUB_CURRENT ~= 'roguecopy' then
                         if far > 4 * size and t.root.CFrame.LookVector:Dot(dir) < 0.5 then return false end -- the game's own idea of aimed at you
                         if on('RQParryFront') and me.CFrame.LookVector:Dot(dir) > 0 then return false end
                     end
-                    if far > opt('RQParryReach', 12) * size then return false end
+                    if far > opt('RQParryReach', 12) * size + (extra or 0) then return false end
                     local kind = t.model:GetAttribute('AttackKind') -- the sign bosses show: Block, Parry, Dodge or Jump
                     return kind ~= 'Dodge' and kind ~= 'Jump'
                 end
                 local function busy(char) -- the game takes no parry from you then
-                    for _, k in ipairs({ 'SwingStart', 'ActiveSkill', 'Knocked', 'Ragdolled', 'Carried' }) do
+                    for _, k in ipairs({ 'ActiveSkill', 'Knocked', 'Ragdolled', 'Carried' }) do
                         if char:GetAttribute(k) then return true end
                     end
                     return false
@@ -9885,16 +9904,22 @@ if HUB_CURRENT ~= 'roguecopy' then
 
                 -- ---- every frame
                 local playing, tries, log, frames, good, total = {}, {}, {}, 0, 0, 0 -- playing[track] = { id, who, at, seen, done, conns }
+                local LUNGE = 13 -- studs a heavy attack dashes on top of its reach
+                local parriedAt, hurtAt, blockedAt = -1, -1, -1
+                local late, lateBy = {}, {} -- [animation id] = seconds its blow came after we expected it: added to the next one, seen once
+                local threat, swingAt, swingFor = false, nil, 0.45 -- a hit is close; when my swing began; how long my swings take
                 local function press(st, hit, left, now, rtt, char)
-                    local till = now + math.max(left + 0.06, 0.1)
+                    local dash = HITS[st.id].dash
+                    local till = now + math.max(left + (dash and 0.25 or 0.06), 0.1) -- a dash can arrive late: at least it is blocked
                     if held and now - held.at < 0.15 then -- one parry covers both
                         held.till = math.max(held.till, till)
                         return true
                     end
                     if held then letGo(); return false end -- let go of the last one first, this one goes out next frame
                     if busy(char) or not hold(now, till) then return false end
-                    tries[#tries + 1] = { hitAt = now + left, name = st.who.name, line = ('%s %s at %.2f, pressed %d ms before, ping %d, sign %s'):format(
-                        st.who.name, st.id, hit, left * 1000, rtt * 1000, tostring(st.who.model:GetAttribute('AttackKind'))) }
+                    tries[#tries + 1] = { hitAt = now + left, id = dash and st.id, name = st.who.name, line = ('%s %s at %.2f, pressed %d ms before, ping %d, sign %s%s%s'):format(
+                        st.who.name, st.id, hit, left * 1000, rtt * 1000, tostring(st.who.model:GetAttribute('AttackKind')),
+                        dash and (', dash +%d ms'):format((st.extra or 0) * 1000) or '', swingAt and ', mid-swing' or '') }
                     return true
                 end
                 local function follow(t, track, me, char, now, rtt)
@@ -9910,11 +9935,21 @@ if HUB_CURRENT ~= 'roguecopy' then
                         end
                     end
                     local pos, speed = track.TimePosition, track.Speed
-                    if pos < st.at - 0.05 then st.done = {} end -- the same swing again
+                    if pos < st.at - 0.05 then st.done, st.vary = {}, nil end -- the same swing again
                     st.at, st.seen = pos, frames
                     for _, hit in ipairs(known.times) do
                         local left = speed > 0.01 and (hit - pos) / speed or math.huge
-                        if left > 0 and left <= rtt + opt('RQParryEarly', 80) / 1000 and not st.done[hit] and coming(t, me, left) then
+                        if known.dash then -- from the dash to the blow: 78 studs a second until you are inside its 10 stud reach
+                            if pos < hit or not st.extra then st.extra = math.clamp(((t.root.Position - me.Position).Magnitude - 10) / 78, 0, 0.3) + (late[id] or 0) end
+                            left = left + st.extra
+                        end
+                        st.vary = st.vary or {}
+                        if not st.vary[hit] then local v = opt('RQParryVary', 25); st.vary[hit] = math.random(-v, v) / 1000 end
+                        local early = math.max(opt('RQParryEarly', 80) / 1000 + st.vary[hit], math.min(opt('RQParryEarly', 80) / 1000, 0.03)) -- never so late that it cannot count
+                        local close = left > 0 and left <= rtt + early + swingFor and coming(t, me, left, known.dash and LUNGE)
+                        if close then threat = true end
+                        -- In the middle of my own swing: wait for it to end, but not past the last moment that can still count.
+                        if close and left <= (swingAt and rtt + 0.04 or rtt + early) and not st.done[hit] then
                             if st.done[hit] == nil then st.done[hit] = math.random(100) > opt('RQParryChance', 100) end -- true = let it through
                             if not st.done[hit] then st.done[hit] = press(st, hit, left, now, rtt, char) end
                         end
@@ -9923,6 +9958,22 @@ if HUB_CURRENT ~= 'roguecopy' then
                 -- Hurt by an attack we have no time for: note how far into its animation it was.
                 -- The same moment twice is a hit. Damage over time does not line up like that.
                 local maybe = {}
+                local function twice(seen, id, value) -- the average, once two of them agree
+                    seen[id] = seen[id] or {}
+                    for _, was in ipairs(seen[id]) do if math.abs(was - value) < 0.07 then return (was + value) / 2 end end
+                    table.insert(seen[id], value)
+                end
+                local function learnLate(now) -- a heavy attack that landed when we did not expect it
+                    for _, t in ipairs(tries) do
+                        local off = now - t.hitAt
+                        if t.id and not t.off and math.abs(off) < 0.4 and parriedAt < t.hitAt - 0.15 then
+                            t.off = off
+                            local by = twice(lateBy, t.id, off)
+                            if by and math.abs(by) > 0.03 then late[t.id], lateBy[t.id] = math.clamp((late[t.id] or 0) + by, -0.2, 0.4), nil end
+                            return
+                        end
+                    end
+                end
                 local function learnHit(me)
                     local id, at
                     for _, st in pairs(playing) do
@@ -9935,21 +9986,24 @@ if HUB_CURRENT ~= 'roguecopy' then
                             end
                         end
                     end
-                    if not id then return end
-                    maybe[id] = maybe[id] or {}
-                    for _, was in ipairs(maybe[id]) do if math.abs(was - at) < 0.07 then return remember(id, (was + at) / 2, 'learned') end end
-                    table.insert(maybe[id], at)
+                    if not id or at < 0.15 then return end -- nothing hits that fast
+                    local hit = twice(maybe, id, at)
+                    if hit then remember(id, hit, 'learned') end
                 end
 
-                local health, stamp, tier, parriedAt, hurtAt = nil, nil, nil, -1, -1
+                local health, posture, stamp, tier
                 local function stepParry()
                     local now = os.clock()
                     frames = frames + 1
                     if held and now >= held.till then letGo() end
                     local char = LocalPlayer.Character
                     local me, hum = char and char:FindFirstChild('HumanoidRootPart'), char and char:FindFirstChildOfClass('Humanoid')
+                    threat = false
                     if on('RQParry') and me and hum and hum.Health > 0 then
                         local rtt = ping()
+                        local swinging = char:GetAttribute('SwingStart') ~= nil
+                        if swinging and not swingAt then swingAt = now
+                        elseif swingAt and not swinging then swingFor, swingAt = math.clamp(now - swingAt, 0.2, 0.7), nil end
                         for _, t in pairs(near) do
                             for _, track in ipairs(t.animator:GetPlayingAnimationTracks()) do
                                 if track.IsPlaying and track.Length > 0 then follow(t, track, me, char, now, rtt) end -- 0 = still loading
@@ -9960,8 +10014,14 @@ if HUB_CURRENT ~= 'roguecopy' then
                         local own = gui and gui:FindFirstChild('Owned')
                         local new = own and own:GetAttribute('ParryFeedbackStamp')
                         if new ~= stamp then stamp, tier, parriedAt = new, own and own:GetAttribute('ParryTier'), now end
-                        if health and hum.Health < health - 0.5 then hurtAt = now; learnHit(me) end
+                        local filled = tonumber(char:GetAttribute('Posture')) -- goes up when you block a blow
+                        if health and hum.Health < health - 0.5 then hurtAt = now; learnLate(now); learnHit(me)
+                        elseif posture and filled and filled > posture + 0.5 and now - parriedAt > 0.15 then blockedAt = now; learnLate(now) end
+                        posture = filled
+                    else
+                        swingAt, posture = nil, nil
                     end
+                    pauseM1((threat or held) and on('RQParryM1'))
                     health = hum and hum.Health
                     for track, st in pairs(playing) do
                         if st.seen ~= frames then
@@ -9973,7 +10033,9 @@ if HUB_CURRENT ~= 'roguecopy' then
                         local t = table.remove(tries, 1)
                         local result = 'no parry'
                         if parriedAt >= t.hitAt - 0.15 then result = tier == 'Bad' and 'bad parry' or tier and ('parried (%s)'):format(tostring(tier)) or 'parried'
-                        elseif hurtAt >= t.hitAt - 0.15 then result = 'got hit' end
+                        elseif hurtAt >= t.hitAt - 0.15 then result = 'got hit'
+                        elseif blockedAt >= t.hitAt - 0.15 then result = 'blocked' end
+                        if t.off and not result:find('^parried') then result = ('%s, %+d ms off'):format(result, math.floor(t.off * 1000 + 0.5)) end
                         good, total = good + (result:find('^parried') and 1 or 0), total + 1
                         log[#log + 1] = t.line .. ': ' .. result
                         if #log > 60 then table.remove(log, 1) end
@@ -10002,10 +10064,11 @@ if HUB_CURRENT ~= 'roguecopy' then
                     since = since + dt
                     if since >= 0.25 then since = 0; scanNear() end
                     local ok, err = pcall(stepParry)
-                    if not ok then Last:SetText('Error, please report: ' .. tostring(err)) end
+                    if not ok then pauseM1(false); Last:SetText('Error, please report: ' .. tostring(err)) end
                 end))
                 htrack({ Disconnect = function()
                     if held then letGo() end
+                    pauseM1(false)
                     for _, st in pairs(playing) do for _, c in ipairs(st.conns) do c:Disconnect() end end
                 end })
             end

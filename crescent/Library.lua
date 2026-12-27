@@ -1023,12 +1023,13 @@ local function refreshKeybinds()
     local n = 0
     for _, kp in ipairs(Pickers) do
         local ok, on = pcall(kp.GetState, kp)
-        if not kp._noUI and ok and on and kp.Value ~= 'None' then
+        if not kp._noUI and ok and (kp._always or on and kp.Value ~= 'None') then
             n = n + 1
+            local key = kp.Value ~= 'None' and '[' .. keyName(kp.Value) .. ']  ' or ''
             New('TextLabel', {
                 Size = UDim2new(1, 0, 0, 16), TextSize = 12, LayoutOrder = n, TextXAlignment = Enum.TextXAlignment.Left,
-                TextTruncate = Enum.TextTruncate.AtEnd, Text = '[' .. keyName(kp.Value) .. ']  ' .. shown(kp._text), Parent = KB.list,
-            }, { TextColor3 = 'Text' })
+                TextTruncate = Enum.TextTruncate.AtEnd, Text = key .. shown(kp._text) .. (kp._always and (on and ': on' or ': off') or ''), Parent = KB.list,
+            }, { TextColor3 = on and 'Text' or 'TextMuted' })
         end
     end
     if n == 0 then
@@ -1133,6 +1134,7 @@ function AddonFuncs:AddKeyPicker(Idx, Info)
     end
     local Modes = Info.Modes or { 'Always', 'Toggle', 'Hold' }
     KeyPicker._noUI = Info.NoUI
+    KeyPicker._always = Info.AlwaysList -- stays in the keybind list with on / off, even without a key
     KeyPicker._text = Info.Text or ''
 
     local holder = ParentObj._holder

@@ -9457,10 +9457,9 @@ if HUB_CURRENT ~= 'roguecopy' then
         end })
     elseif HUB_CURRENT == 'requiem' then
         -- ===== REQUIEM (combat RPG) - SAFE MODE ============================
-        -- Player / mob ESP, health bars, and area / shrine labels, plus a small part cache (user's choice).
+        -- Player / mob ESP, health bars, and area / shrine / trinket labels (user's choice).
         -- It only reads the world and draws with the Drawing API: no movement, no
-        -- lighting changes, no hooks, no remotes. The part cache only clones, and its
-        -- clones never enter the game's tree. Keep it so:
+        -- lighting changes, no hooks, no remotes. Keep it so:
         -- the server puts players back ("anticheat" admin command) and has a fly
         -- check with marks and bans ("antiair").
         -- From the decompiled client: everything that fights is in
@@ -9474,7 +9473,7 @@ if HUB_CURRENT ~= 'roguecopy' then
             local PLACES = { [90434073119702] = 'Menu', [105979395375371] = 'World', [104967921862059] = 'Memory',
                 [120591094072950] = 'Conquest', [107191582938732] = 'Dungeon', [118832594499817] = 'Spirit', [126280973139833] = 'Rite' }
 
-            local Tabs = { Esp = Window:AddTab('ESP'), Cache = Window:AddTab('Part Cache'), Misc = Window:AddTab('Misc') }
+            local Tabs = { Esp = Window:AddTab('ESP'), Misc = Window:AddTab('Misc') }
             local function on(id) local t = Toggles[id]; return t and t.Value or false end
             local function opt(id, d) local o = Options[id]; local v = o and o.Value; if v == nil then return d end; return v end
 
@@ -9487,6 +9486,12 @@ if HUB_CURRENT ~= 'roguecopy' then
                 :AddKeyPicker('RQMobsKey', { Default = 'None', SyncToggleState = true, Mode = 'Toggle', Text = 'Mob ESP' })
             EBox:AddSlider('RQPlayersDist', { Text = 'Player distance', Default = 2000, Min = 50, Max = 10000, Rounding = 0, Suffix = ' studs' })
             EBox:AddSlider('RQMobsDist', { Text = 'Mob distance', Default = 800, Min = 50, Max = 5000, Rounding = 0, Suffix = ' studs' })
+            -- Which areas each kind of ESP is for. Nothing ticked = everywhere.
+            local function areaPick(box, id, text)
+                box:AddDropdown(id, { Text = text, Values = {}, Default = {}, Multi = true, AllowNull = true,
+                    Tooltip = 'Tick the areas you want. Nothing ticked = everywhere.' })
+            end
+            areaPick(EBox, 'RQMobsIn', 'Mobs only in')
             local PBox = Tabs.Esp:AddLeftGroupbox('Places')
             PBox:AddToggle('RQAreas', { Text = 'Areas', Default = false, Tooltip = 'Name of each area and how far its edge is.' })
                 :AddColorPicker('RQAreasColor', { Default = Color3.fromRGB(230, 200, 140), Title = 'Area color' })
@@ -9494,8 +9499,129 @@ if HUB_CURRENT ~= 'roguecopy' then
             PBox:AddToggle('RQShrines', { Text = 'Shrines', Default = false, Tooltip = 'Marks the ones you have not visited yet.' })
                 :AddColorPicker('RQShrinesColor', { Default = Color3.fromRGB(120, 230, 230), Title = 'Shrine color' })
                 :AddKeyPicker('RQShrinesKey', { Default = 'None', SyncToggleState = true, Mode = 'Toggle', Text = 'Shrine ESP' })
+            PBox:AddToggle('RQTrinkets', { Text = 'Trinkets', Default = false, Tooltip = 'Trinkets, ores and plants on the ground, in their rarity color.' })
+                :AddColorPicker('RQTrinketsColor', { Default = Color3.fromRGB(255, 213, 128), Title = 'Unknown trinket color' })
+                :AddKeyPicker('RQTrinketsKey', { Default = 'None', SyncToggleState = true, Mode = 'Toggle', Text = 'Trinket ESP' })
+            areaPick(PBox, 'RQAreasIn', 'Show these areas')
+            areaPick(PBox, 'RQTrinketsIn', 'Trinkets only in')
             PBox:AddSlider('RQAreasDist', { Text = 'Area distance', Default = 3000, Min = 100, Max = 25000, Rounding = 0, Suffix = ' studs' })
             PBox:AddSlider('RQShrinesDist', { Text = 'Shrine distance', Default = 5000, Min = 100, Max = 25000, Rounding = 0, Suffix = ' studs' })
+            PBox:AddSlider('RQTrinketsDist', { Text = 'Trinket distance', Default = 5000, Min = 50, Max = 25000, Rounding = 0, Suffix = ' studs' })
+
+            -- ===== Trinket library =========================================
+            -- The game gives everything in workspace.Harvest a random name, so items are
+            -- told apart by how they look. A key is one of:
+            --   'mesh id', 'mesh id r,g,b' (part color), 'mesh id tint r,g,b' (texture tint)
+            --   'r,g,b r,g,b ...' for items without a mesh: their part colors, sorted
+            -- Every key belongs to one item only, so the order does not matter.
+            local TRINKETS = {
+                Common = {
+                    ['76539270669667'] = 'Arrow', ['122458880156808'] = 'Bone Comb', ['138510057002487'] = 'Chipped Sake Cup',
+                    ['87650703751653 tint 58,55,58'] = 'Coal', ['110,81,57 138,102,72 152,120,93'] = 'Coarse Fur', ['139716196729242'] = 'Common Present',
+                    ['72602156158504 122,115,104'] = 'Common Runic Stone', ['87650703751653 tint 110,102,96'] = 'Flint', ['115230671438853'] = 'Iron Ore',
+                    ['107183457276024'] = 'Mushroom', ['128716805591916'] = 'Pilgrim\'s Ring', ['123,89,56 138,116,77 154,112,70 36,28,22'] = 'Rusted Coin',
+                    ['115911603692520'] = 'Shrine Bell', ['100,99,94 110,109,103 126,124,118 138,137,131'] = 'Stone', ['98350575131010 150,128,92'] = 'String',
+                    ['140051599318840'] = 'Widow\'s Hairpin', ['123778248566463'] = 'Wood',
+                    ['104,68,42 150,104,56 150,128,92 150,40,36 206,188,148 74,46,28'] = 'Worn Tome',
+                },
+                Uncommon = {
+                    ['10695030336 152,72,222'] = 'Amethyst', ['115038472472570'] = 'Coldbloom', ['140,30,28 176,36,30 232,222,192 30,24,24'] = 'Cult Charm',
+                    ['129232420350688'] = 'Drowned Koban', ['112,110,102 123,121,114 126,232,214 95,93,86'] = 'Idol Shard',
+                    ['114419746195464'] = 'Jade Prayer Beads', ['140517181682509'] = 'Lacquered Inro', ['74863066675229'] = 'Little Fox Mask',
+                    ['10695030336 24,146,96'] = 'Malachite', ['88464966178367'] = 'Plum Blossom Brooch', ['10695030336 224,34,62'] = 'Ruby',
+                    ['10695030336 46,96,232'] = 'Sapphire', ['135869265266118'] = 'Scorpion Stinger', ['87650703751653 tint 255,255,255'] = 'Silver Ore',
+                    ['87650703751653 tint 150,172,196'] = 'Steel Ore', ['99801831838407'] = 'Uncommon Present',
+                    ['72602156158504 118,116,101'] = 'Uncommon Runic Stone',
+                },
+                Rare = {
+                    ['22,20,22 54,50,46 78,74,68 96,90,82'] = 'Black Lacquer', ['10695030336 255,214,92'] = 'Citrine', ['10695030336 44,204,116'] = 'Emerald',
+                    ['10695030336 150,22,44'] = 'Garnet', ['134719901980066'] = 'Gilded Goblet', ['87650703751653 tint 240,190,70'] = 'Gold Ore',
+                    ['10695030336 196,214,246'] = 'Moonstone', ['28,34,58 54,50,46 78,74,68 96,90,82'] = 'Navy Lacquer',
+                    ['54,50,46 70,74,44 78,74,68 96,90,82'] = 'Olive Lacquer', ['10695030336 40,34,46'] = 'Onyx', ['107114648902974'] = 'Pale Lantern',
+                    ['76484897974654'] = 'Rare Present', ['72602156158504 118,114,107'] = 'Rare Runic Stone', ['88541582502844'] = 'Serpent Signet',
+                    ['103881474118120'] = 'Still Water Mirror', ['255,120,40 38,28,28 40,29,30 41,31,31 44,33,35'] = 'Tempering Cinder',
+                    ['110,170,236 150,128,92 150,156,168 206,188,148 210,210,220 24,36,66 36,54,96'] = 'Tome', ['10695030336 255,196,64'] = 'Topaz',
+                    ['54,50,46 58,34,66 78,74,68 96,90,82'] = 'Violet Lacquer', ['120781369673861'] = 'Warlord\'s Key',
+                    ['116117560730731 132,196,255'] = 'Yari\'s Blessing',
+                },
+                Legendary = {
+                    ['124433300341475'] = 'Ancestral Key', ['150,128,92 206,164,82 206,188,148 214,176,90 236,64,60 42,9,14 70,16,24'] = 'Ancient Tome',
+                    ['121459800464361'] = 'Broken Tsuba of the Kensei', ['80569648275662'] = 'Clockwork Heart', ['10695030336 222,242,255'] = 'Diamond',
+                    ['73124413047580 163,162,165'] = 'Draught of the Forgotten', ['137203289386503'] = 'Drowned Ore', ['74489495678362'] = 'Ember Magatama',
+                    ['73124413047580 118,18,28'] = 'Extractor', ['3989552144'] = 'Fallen Feather', ['105701046384890'] = 'Foundry Key',
+                    ['100445558535072'] = 'Lantern of the Drowned', ['133619616133321'] = 'Legendary Gift Box', ['138421373446330'] = 'Legendary Present',
+                    ['72602156158504 126,114,96'] = 'Legendary Runic Stone', ['104306214760755'] = 'Mogar Fur', ['150,16,28 196,24,36'] = 'Moonblood Shard',
+                    ['70646677714327'] = 'Severed Oath', ['10695030336 234,96,172'] = 'Tourmaline', ['73463912465177'] = 'Unmarked Stone',
+                    ['88706229505544'] = 'Weeping Kannon', ['113574755861151'] = 'Withered Chalice',
+                },
+                Mythic = {
+                    ['87431989923529'] = 'Echo Orb', ['118444140679418'] = 'Key of the Immortal', ['103934699195843'] = 'Mythic Present',
+                },
+                Other = {
+                    ['71259398359181 196,184,156'] = 'Bone', ['80557050003079'] = 'Christmas Bauble', ['104975357055680'] = 'Christmas Cordial',
+                    ['120,96,168 36,34,42 40,38,46 44,42,50 52,48,60'] = 'Dark Stone', ['116117560730731 14,12,18'] = 'Eye Reroll',
+                    ['99309968402607'] = 'Fairy Reroll', ['123185514926517'] = 'Fine Gift Box', ['71468351410853'] = 'Forge Scroll',
+                    ['132968451140193'] = 'Gift Box', ['70975461486270'] = 'Katagami', ['134300183492634'] = 'Slot or Stance Token',
+                },
+            }
+            local RARITY = { Common = Color3.fromRGB(200, 200, 200), Uncommon = Color3.fromRGB(120, 220, 160), Rare = Color3.fromRGB(120, 180, 255),
+                Legendary = Color3.fromRGB(255, 105, 190), Mythic = Color3.fromRGB(232, 98, 86) } -- the game's own colors; Other uses the menu color
+            local function rgb(c)
+                return ('%d,%d,%d'):format(math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+            end
+            -- Every key this object could be listed under.
+            local function trinketKeys(obj)
+                local keys, colors, meshes = {}, {}, false
+                local all = obj:GetDescendants()
+                all[#all + 1] = obj
+                for _, d in ipairs(all) do
+                    if d:IsA('MeshPart') then
+                        local id = tostring(d.MeshId):match('%d+$') or '?'
+                        meshes = true
+                        keys[#keys + 1] = id
+                        keys[#keys + 1] = id .. ' ' .. rgb(d.Color)
+                        local skin = d:FindFirstChildOfClass('SurfaceAppearance')
+                        if skin then keys[#keys + 1] = id .. ' tint ' .. rgb(skin.Color) end
+                    elseif d:IsA('BasePart') then
+                        local c = rgb(d.Color)
+                        if c ~= '163,162,165' and not table.find(colors, c) then colors[#colors + 1] = c end -- default grey = the click box
+                    end
+                end
+                if not meshes then
+                    table.sort(colors)
+                    keys[#keys + 1] = table.concat(colors, ' ')
+                end
+                return keys
+            end
+            local function trinketType(obj)
+                for _, key in ipairs(trinketKeys(obj)) do
+                    for rarity, list in pairs(TRINKETS) do
+                        if list[key] then return { Name = list[key], Color = RARITY[rarity] } end
+                    end
+                end
+                return nil
+            end
+
+            local function trinkets()
+                local folder, out = workspace:FindFirstChild('Harvest'), {}
+                for _, c in ipairs(folder and folder:GetChildren() or {}) do
+                    if c:IsA('Model') or c:IsA('BasePart') then out[#out + 1] = c end
+                end
+                return out
+            end
+            PBox:AddButton({ Text = 'Copy unknown trinkets', Tooltip = 'Copies the library keys of everything in workspace.Harvest that has no name yet, one line per kind.', Func = function()
+                local lines = {}
+                for _, obj in ipairs(trinkets()) do
+                    if not trinketType(obj) then
+                        local line = table.concat(trinketKeys(obj), ' | ')
+                        if not table.find(lines, line) then lines[#lines + 1] = line end
+                    end
+                end
+                if #lines == 0 then return Library:Notify('Nothing unknown around right now', 3) end
+                if not setclipboard then return Library:Notify('This executor cannot copy to the clipboard', 4) end
+                setclipboard(table.concat(lines, '\n'))
+                Library:Notify(('Copied %d unknown'):format(#lines), 3)
+            end })
             local SBox = Tabs.Esp:AddRightGroupbox('Show on players and mobs')
             SBox:AddToggle('RQHealthBars', { Text = 'Health bars', Default = true })
             SBox:AddToggle('RQBoxes', { Text = 'Boxes', Default = true })
@@ -9504,455 +9630,58 @@ if HUB_CURRENT ~= 'roguecopy' then
 
             buildMiscTab(Tabs.Misc, 'Requiem', PLACES[game.PlaceId], true) -- ids only: the remote spy hooks functions
 
-            -- ===== Part cache (small version of the standalone PartCache.lua) ==
-            -- Clones what is in, or appears anywhere inside, the picked folders.
-            -- Map folders are left out. No size limit (user's choice): it keeps
-            -- everything until you save. The file mirrors the folders things were in.
-            ;(function()
-                local NO_MAP = { Map = true, TUNDRA = true, Regions = true }
-                local CONTAINER = { Folder = true, Configuration = true, Model = true, WorldModel = true, Terrain = true, Camera = true }
-                -- Where the game's own effect scripts parent things, most used first.
-                local SPOTS = { {}, { 'Terrain' }, { 'Camera' }, { 'World', 'Effects' }, { 'World', 'Visuals' }, { 'World', 'Thrown' } }
-                local SEEN = { 'BasePart', 'ParticleEmitter', 'Beam', 'Trail', 'Light', 'Decal', 'Fire', 'Smoke', 'Sparkles', 'Highlight' }
-                local ROW_H, ROW_N, ARROW_W, INDENT = 18, 14, 16, 12
-
-                local TreeBox = Tabs.Cache:AddLeftGroupbox('Folders')
-                local CBox = Tabs.Cache:AddRightGroupbox('Cache')
-
-                -- ----- folders -----
-                local function isMap(c) return NO_MAP[c.Name] and CONTAINER[c.ClassName] or false end
-                local function holdsMap(c)
-                    for name in pairs(NO_MAP) do
-                        local m = c:FindFirstChild(name, true)
-                        if m and CONTAINER[m.ClassName] then return true end
-                    end
-                    return false
-                end
-                local function subfolders(node)
-                    local out = {}
-                    for _, c in ipairs(node:GetChildren()) do
-                        if CONTAINER[c.ClassName] and not NO_MAP[c.Name] then out[#out + 1] = c end
-                    end
-                    table.sort(out, function(a, b) return a.Name:lower() < b.Name:lower() end)
-                    return out
-                end
-                local function namesOf(inst)
-                    local names = {}
-                    while inst and inst ~= workspace do
-                        table.insert(names, 1, inst.Name)
-                        inst = inst.Parent
-                    end
-                    return names
-                end
-                local function resolve(names)
-                    local node = workspace
-                    for _, n in ipairs(names) do node = node and node:FindFirstChild(n) end
-                    return node
-                end
-                local function shownPath(names) return #names == 0 and 'Workspace (loose things)' or table.concat(names, ' > ') end
-                -- Workspace itself only means what lies directly in it, never the folders.
-                local function isLoose(c) return not NO_MAP[c.Name] and (c:IsA('Model') or not CONTAINER[c.ClassName]) end
-
-                -- ----- the cache -----
-                local items, parts, blocked, repeats, fileN, gen = {}, 0, 0, 0, 0, 0
-                local bySig = {}  -- [what it looks like] = the item kept for it
-                local picks = {}  -- { inst, names, conn, watching }
-                local recent = {} -- [live instance] = its item, until settle() has looked at it again
-                local Status, Picked
-                local function status()
-                    local state = not on('RQCacheRecord') and 'Not recording' or #picks == 0 and 'Nothing picked' or 'Recording'
-                    Status:SetText(('%s\nCached: %d things, %d parts%s%s'):format(state, #items, parts,
-                        repeats > 0 and ('\n%d repeats skipped'):format(repeats) or '', blocked > 0 and ('\n%d could not be copied'):format(blocked) or ''))
-                end
-                local function visible(d)
-                    for _, class in ipairs(SEEN) do if d:IsA(class) then return true end end
-                    return false
-                end
-                local function take(inst, from)
-                    if isMap(inst) or holdsMap(inst) then return nil end -- every copy goes through here
-                    local all = inst:GetDescendants()
-                    local n, seen = 0, false
-                    for i = 0, #all do
-                        local d = i == 0 and inst or all[i]
-                        if d:IsA('BasePart') then n = n + 1 end
-                        seen = seen or visible(d)
-                    end
-                    if not seen then return nil end -- sounds, values, empty folders
-                    local ok, copy = pcall(function() return inst:Clone() end)
-                    if not ok or not copy then return nil, true end -- the game marked it as not copyable
-                    local item = { copy = copy, from = from, parts = n, size = #all, gen = gen }
-                    if not (inst:IsA('BasePart') or CONTAINER[inst.ClassName]) then
-                        -- Attachments and loose emitters only show on a part: remember where theirs was.
-                        item.at = {}
-                        local p = inst.Parent
-                        if inst:IsA('Attachment') then item.at.cf = inst.WorldCFrame
-                        elseif p and p:IsA('Attachment') then item.at.cf = p.WorldCFrame
-                        elseif p and p:IsA('BasePart') and p ~= workspace.Terrain then item.at.cf, item.at.size = p.CFrame, p.Size end
-                    end
-                    return item
-                end
-                local function store(inst, from)
-                    local item, failed = take(inst, from)
-                    if failed then blocked = blocked + 1 end
-                    if not item then return nil end
-                    items[#items + 1] = item
-                    parts = parts + item.parts
-                    return item
-                end
-                local function clear()
-                    for _, item in ipairs(items) do pcall(function() item.copy:Destroy() end) end
-                    items, parts, blocked, repeats, gen = {}, 0, 0, 0, gen + 1
-                    table.clear(recent)
-                    table.clear(bySig)
-                end
-
-                -- ----- recording -----
-                -- The same effect again: same names, classes, sizes, meshes and textures.
-                local function sigOf(copy)
-                    local bits = copy:GetDescendants()
-                    bits[#bits + 1] = copy
-                    for i, d in ipairs(bits) do
-                        local s = d.ClassName .. ':' .. d.Name
-                        if d:IsA('BasePart') then
-                            s = ('%s|%.1f,%.1f,%.1f|%s'):format(s, d.Size.X, d.Size.Y, d.Size.Z, tostring(d.Material))
-                            if d:IsA('MeshPart') then s = s .. tostring(d.MeshId) .. tostring(d.TextureID) end
-                        elseif d:IsA('SpecialMesh') then s = s .. tostring(d.MeshId) .. tostring(d.TextureId)
-                        elseif d:IsA('ParticleEmitter') or d:IsA('Decal') or d:IsA('Beam') or d:IsA('Trail') then s = s .. tostring(d.Texture) end
-                        bits[i] = s
-                    end
-                    table.sort(bits)
-                    return table.concat(bits, ';')
-                end
-                -- Effects are often built in steps: look once more, take the fuller version,
-                -- and only then judge whether it is a repeat.
-                local function settle(inst, item)
-                    if recent[inst] == item then recent[inst] = nil end
-                    if item.gen ~= gen then return end
-                    local fuller = item.late and inst.Parent and take(inst, item.from)
-                    if fuller and fuller.size >= item.size then
-                        item.copy:Destroy()
-                        parts = parts - item.parts + fuller.parts
-                        item.copy, item.parts, item.size, item.at = fuller.copy, fuller.parts, fuller.size, fuller.at
-                    end
-                    if on('RQCacheRepeats') then
-                        local sig = sigOf(item.copy)
-                        if bySig[sig] then
-                            table.remove(items, table.find(items, item))
-                            item.copy:Destroy()
-                            parts, repeats = parts - item.parts, repeats + 1
-                        else
-                            bySig[sig] = item
-                        end
-                    end
-                    status()
-                end
-                local pending, queued = {}, false
-                local function drain()
-                    queued = false
-                    local batch, tops = pending, {}
-                    pending = {}
-                    for inst, pick in pairs(batch) do
-                        -- keep only the top of each new tree
-                        local top, cur, skip = inst, inst, not pick.watching
-                        while cur and cur ~= pick.inst and not skip do
-                            if isMap(cur) then skip = true
-                            elseif recent[cur] then recent[cur].late = true; skip = true
-                            elseif batch[cur] then top = cur end
-                            cur = cur.Parent
-                        end
-                        if not skip then tops[top] = pick end
-                    end
-                    for inst, pick in pairs(tops) do
-                        local ok, item = pcall(store, inst, inst.Parent and namesOf(inst.Parent) or pick.names)
-                        if ok and item then
-                            recent[inst] = item
-                            task.delay(0.35, function() pcall(settle, inst, item) end)
-                        end
-                    end
-                    status()
-                end
-                local function unwatch(pick)
-                    if pick.conn then pick.conn:Disconnect() end
-                    pick.conn, pick.watching = nil, nil
-                end
-                local function sync()
-                    for _, pick in ipairs(picks) do
-                        local want = on('RQCacheRecord') and pick.inst or nil
-                        if pick.watching ~= want then
-                            unwatch(pick)
-                            pick.watching = want
-                            if want then
-                                local loose = want == workspace
-                                pick.conn = (loose and want.ChildAdded or want.DescendantAdded):Connect(function(d)
-                                    if loose and not isLoose(d) then return end
-                                    pending[d] = pick
-                                    if not queued then queued = true; task.defer(drain) end
-                                end)
-                            end
-                        end
-                    end
-                    status()
-                end
-
-                -- ----- picking -----
-                local function pickIndex(inst)
-                    for i, p in ipairs(picks) do if p.inst == inst then return i end end
-                end
-                local function showPicks()
-                    local lines = {}
-                    for _, p in ipairs(picks) do lines[#lines + 1] = shownPath(p.names) .. (p.gone and '  (gone, waiting for it)' or '') end
-                    Picked:SetText(#lines > 0 and 'Picked:\n' .. table.concat(lines, '\n') or 'Picked: nothing yet')
-                end
-                local function addPick(inst)
-                    if inst and not pickIndex(inst) then picks[#picks + 1] = { inst = inst, names = namesOf(inst) } end
-                end
-                local function unpickAll()
-                    for _, p in ipairs(picks) do unwatch(p) end
-                    table.clear(picks)
-                end
-                local function pickSpots() for _, names in ipairs(SPOTS) do addPick(resolve(names)) end end
-                -- Folders get deleted and made again (new area, respawn): follow them by name.
-                local function followPicks()
-                    local changed = false
-                    for _, p in ipairs(picks) do
-                        if p.inst ~= workspace and not p.inst:IsDescendantOf(workspace) then
-                            local again = resolve(p.names)
-                            if again and not pickIndex(again) then p.inst = again; changed = true end
-                            if p.gone ~= not again then p.gone = not again; changed = true end
-                        elseif p.gone then p.gone = false; changed = true end
-                    end
-                    if changed then sync(); showPicks() end
-                end
-
-                -- ----- the folder list -----
-                TreeBox:AddInput('RQCacheSearch', { Text = 'Search', Default = '', Finished = false, Placeholder = 'type a folder name' })
-                local listFrame = Library:Create('ScrollingFrame', {
-                    BackgroundColor3 = Library.BackgroundColor, BorderColor3 = Library.OutlineColor, Size = UDim2.new(1, -4, 0, ROW_H * ROW_N),
-                    CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 4, ScrollBarImageColor3 = Library.AccentColor,
-                    ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 5,
-                    -- Crescent places things by row, Linoria by the order they are added
-                    Parent = TreeBox._row and TreeBox:_row(ROW_H * ROW_N, false) or TreeBox.Container,
-                })
-                TreeBox:AddBlank(5)
-                local rows, shown = {}, {}
-                local open = {} -- [folder] = true while expanded
-                local function render()
-                    local first = math.floor(listFrame.CanvasPosition.Y / ROW_H)
-                    for i, row in ipairs(rows) do
-                        local item = shown[first + i]
-                        row.item = item
-                        row.name.Visible, row.arrow.Visible = item ~= nil, false
-                        if item then
-                            local inst = item.inst
-                            local x, y = 2 + item.depth * INDENT, (first + i - 1) * ROW_H
-                            local picked = inst and pickIndex(inst) ~= nil
-                            local text = item.text
-                            if inst and inst ~= workspace then
-                                text = ('%s  (%d)'):format(text, #inst:GetChildren())
-                                row.arrow.Visible = not item.found and #subfolders(inst) > 0
-                                row.arrow.Text = open[inst] and 'v' or '>'
-                                row.arrow.Position = UDim2.fromOffset(x, y)
-                            end
-                            -- no tick box on a folder that holds the map: it only opens
-                            if inst and not item.mapHolder then text = (picked and '[x] ' or '[  ] ') .. text end
-                            row.name.Text = text
-                            row.name.TextColor3 = picked and Library.AccentColor or Library.FontColor
-                            row.name.Position = UDim2.fromOffset(x + ARROW_W, y)
-                            row.name.Size = UDim2.new(1, -(x + ARROW_W + 6), 0, ROW_H)
-                        end
-                    end
-                end
-                local function rebuild()
-                    table.clear(shown)
-                    for inst in pairs(open) do if not inst:IsDescendantOf(workspace) then open[inst] = nil end end
-                    local function push(inst, depth, text, found)
-                        local mapHolder = false
-                        if inst ~= workspace then
-                            for name in pairs(NO_MAP) do
-                                local m = inst:FindFirstChild(name)
-                                if m and CONTAINER[m.ClassName] then mapHolder = true end
-                            end
-                        end
-                        shown[#shown + 1] = { inst = inst, depth = depth, text = text, found = found, mapHolder = mapHolder }
-                    end
-                    local q = tostring(opt('RQCacheSearch', '')):lower():gsub('^%s+', ''):gsub('%s+$', '')
-                    if q ~= '' then
-                        local function walk(node, path)
-                            for _, c in ipairs(subfolders(node)) do
-                                if #shown >= 300 then return end
-                                if c.Name:lower():find(q, 1, true) then push(c, 0, c.Name .. (path ~= '' and '  in ' .. path or ''), true) end
-                                walk(c, path == '' and c.Name or path .. ' > ' .. c.Name)
-                            end
-                        end
-                        walk(workspace, '')
-                        if #shown == 0 then shown[1] = { depth = 0, text = 'No folder with that name' } end
-                    else
-                        push(workspace, 0, shownPath({}))
-                        local function walk(node, depth)
-                            for _, c in ipairs(subfolders(node)) do
-                                push(c, depth, c.Name)
-                                if open[c] then walk(c, depth + 1) end
-                            end
-                        end
-                        walk(workspace, 0)
-                    end
-                    listFrame.CanvasSize = UDim2.fromOffset(0, #shown * ROW_H)
-                    render()
-                end
-                local function toggleOpen(inst) open[inst] = not open[inst] or nil; rebuild() end
-                local function changed() sync(); showPicks(); render() end
-                for i = 1, ROW_N + 1 do
-                    local row = {}
-                    local function button(size, z)
-                        return Library:Create('TextButton', { AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Font = Library.Font,
-                            Size = size, Text = '', TextColor3 = Library.FontColor, TextSize = 13, TextTruncate = Enum.TextTruncate.AtEnd,
-                            TextXAlignment = Enum.TextXAlignment.Left, Visible = false, ZIndex = z, Parent = listFrame })
-                    end
-                    row.arrow, row.name = button(UDim2.fromOffset(ARROW_W, ROW_H), 7), button(UDim2.new(1, -8, 0, ROW_H), 6)
-                    row.arrow.MouseButton1Click:Connect(function() if row.item and row.item.inst then toggleOpen(row.item.inst) end end)
-                    row.name.MouseButton1Click:Connect(function()
-                        local inst = row.item and row.item.inst
-                        if not inst then return end
-                        local at = pickIndex(inst)
-                        if at then
-                            unwatch(picks[at])
-                            table.remove(picks, at)
-                        elseif inst ~= workspace and holdsMap(inst) then
-                            return toggleOpen(inst)
-                        else
-                            addPick(inst)
-                        end
-                        changed()
-                    end)
-                    rows[i] = row
-                end
-                listFrame:GetPropertyChangedSignal('CanvasPosition'):Connect(render)
-                TreeBox:AddButton({ Text = 'Pick effect spots', Tooltip = 'Picks every place this game puts its effects: loose in Workspace, Terrain, Camera, Effects, Visuals and Thrown.',
-                    Func = function() pickSpots(); changed() end })
-                    :AddButton({ Text = 'Unpick all', Func = function() unpickAll(); changed() end })
-                Picked = TreeBox:AddLabel('Picked: nothing yet', true)
-                TreeBox:Resize()
-
-                -- ----- the buttons -----
-                CBox:AddToggle('RQCacheRecord', { Text = 'Record new things', Default = false,
-                    Tooltip = 'Copies everything that appears inside the picked folders, however deep. With nothing picked it uses the effect spots.' })
-                    :AddKeyPicker('RQCacheKey', { Default = 'None', SyncToggleState = true, Mode = 'Toggle', Text = 'Record parts' })
-                CBox:AddToggle('RQCacheRepeats', { Text = 'Skip repeats', Default = true,
-                    Tooltip = 'Keeps one copy of effects that look identical while recording. Turn off to keep every single one.' })
-                Status = CBox:AddLabel('Not recording', true)
-                CBox:AddButton({ Text = 'Copy what is there now', Tooltip = 'Copies what the picked folders hold right now, folders inside them included.', Func = function()
-                    if #picks == 0 then return Library:Notify('Pick a folder on the left first', 3) end
-                    local n = 0
-                    for _, p in ipairs(picks) do
-                        local inside = p.gone or p.inst ~= workspace and holdsMap(p.inst)
-                        for _, o in ipairs(picks) do -- already part of a bigger pick
-                            if o ~= p and o.inst ~= workspace and p.inst:IsDescendantOf(o.inst) then inside = true end
-                        end
-                        if not inside then
-                            for _, c in ipairs(p.inst:GetChildren()) do
-                                if (p.inst ~= workspace or isLoose(c)) and store(c, p.names) then n = n + 1 end
-                            end
-                        end
-                    end
-                    status()
-                    Library:Notify(('Copied %d things'):format(n), 3)
-                end })
-                CBox:AddButton({ Text = 'Save to file', Tooltip = 'Saves what is cached and starts a fresh cache. Recording carries on.', Func = function()
-                    if #items == 0 then return Library:Notify('Nothing cached yet', 3) end
-                    if not (saveinstance and SaveInstanceOptions) then return Library:Notify('This executor cannot save models', 4) end
-                    local list, listParts, listSig = items, parts, bySig
-                    items, parts, blocked, repeats, gen, bySig = {}, 0, 0, 0, gen + 1, {}
-                    table.clear(recent)
-                    status()
-                    fileN = fileN + 1
-                    local path = ('PartCache/Requiem_%s_%d.rbxm'):format(os.date('%Y%m%d_%H%M%S'), fileN)
-                    task.spawn(function()
-                        local root = Instance.new('Folder') -- never parented into the game
-                        root.Name = 'PartCache'
-                        local ok, err = pcall(function()
-                            local made = {}
-                            local function folderFor(names)
-                                local node, key = root, ''
-                                for _, n in ipairs(#names > 0 and names or { 'Workspace' }) do
-                                    key = key .. '\0' .. n
-                                    if not made[key] then
-                                        made[key] = Instance.new('Folder')
-                                        made[key].Name = n
-                                        made[key].Parent = node
-                                    end
-                                    node = made[key]
-                                end
-                                return node
-                            end
-                            for _, item in ipairs(list) do
-                                local top = item.copy
-                                if item.at then
-                                    top = Instance.new('Part')
-                                    top.Name, top.Transparency, top.Anchored, top.CanCollide = item.copy.Name .. ' (holder)', 1, true, false
-                                    top.Size = item.at.size or Vector3.new(1, 1, 1)
-                                    if item.at.cf then top.CFrame = item.at.cf end
-                                    if item.copy:IsA('Attachment') then item.copy.CFrame = CFrame.new() end
-                                    item.copy.Parent = top
-                                end
-                                top.Parent = folderFor(item.from)
-                            end
-                            if makefolder then pcall(makefolder, 'PartCache') end
-                            local o = SaveInstanceOptions.new()
-                            o.FilePath, o.IgnoreArchivable, o.DecompileScripts = path, true, false
-                            saveinstance(root, o)
-                            if isfile and not isfile(path) then error('no file was written', 0) end
-                        end)
-                        for _, item in ipairs(list) do
-                            pcall(function() item.copy.Parent = nil end)
-                            if ok or not Status then pcall(function() item.copy:Destroy() end)
-                            else item.gen = gen; items[#items + 1] = item end -- keep them, so you can try again
-                        end
-                        pcall(function() root:Destroy() end)
-                        if not Status then return end -- unloaded meanwhile
-                        if not ok then
-                            parts = parts + listParts
-                            for sig, item in pairs(listSig) do bySig[sig] = bySig[sig] or item end
-                            status()
-                        end
-                        Library:Notify(ok and ('Saved %s (%d things) in your Volt workspace folder'):format(path, #list)
-                            or ('Save failed, nothing was lost, try again: ' .. tostring(err)), 6)
-                    end)
-                end }):AddButton({ Text = 'Clear', Func = function() clear(); status() end })
-
-                Toggles.RQCacheRecord:OnChanged(function()
-                    if on('RQCacheRecord') and #picks == 0 then
-                        pickSpots()
-                        Library:Notify('Recording the usual effect spots. Change them on the left', 4)
-                    end
-                    changed()
-                end)
-                local world = workspace:FindFirstChild('World')
-                if world then open[world] = true end
-                Options.RQCacheSearch:OnChanged(function()
-                    listFrame.CanvasPosition = Vector2.new(0, 0)
-                    rebuild()
-                end)
-                local acc = 0
-                htrack(RunService.Heartbeat:Connect(function(dt)
-                    acc = acc + dt
-                    if acc < 1 then return end
-                    acc = 0
-                    followPicks()
-                    rebuild()
-                end))
-                -- never start recording from a saved config
-                hubIgnore[#hubIgnore + 1] = 'RQCacheRecord'
-                hubIgnore[#hubIgnore + 1] = 'RQCacheSearch'
-                htrack({ Disconnect = function()
-                    unpickAll()
-                    clear()
-                    status, Status = function() end, nil
-                end })
-            end)()
-
             if not Drawing then
                 SBox:AddLabel('Your executor has no Drawing API, so ESP cannot draw.', true)
                 return
+            end
+
+            -- ===== Areas ===================================================
+            local areas, areaNames = {}, '' -- [name] = { id, name, boxes, main }
+            local function scanAreas()
+                local found, names = {}, {}
+                local regions = RepStorage:FindFirstChild('Regions')
+                for _, region in ipairs(regions and regions:GetChildren() or {}) do
+                    -- one per name, however many boxes it has
+                    local a = found[region.Name] or { id = 'RQAreas', name = region.Name, boxes = {}, size = 0 }
+                    for _, p in ipairs(region:IsA('BasePart') and { region } or region:GetDescendants()) do
+                        if p:IsA('BasePart') then
+                            local box = { cf = p.CFrame, half = p.Size * 0.5, pos = p.Position }
+                            a.boxes[#a.boxes + 1] = box
+                            if p.Size.X * p.Size.Z > a.size then a.size, a.main = p.Size.X * p.Size.Z, box end
+                        end
+                    end
+                    if a.main then found[region.Name] = a end
+                end
+                areas = found
+                for name in pairs(found) do names[#names + 1] = name end
+                table.sort(names)
+                if table.concat(names, '\n') ~= areaNames then
+                    areaNames = table.concat(names, '\n')
+                    for _, id in ipairs({ 'RQMobsIn', 'RQAreasIn', 'RQTrinketsIn' }) do Options[id]:SetValues(names) end
+                end
+            end
+            scanAreas() -- before a saved config loads, or its ticks would be dropped
+            -- How far the nearest edge of an area is (0 = inside, or straight above or below it).
+            local function areaDist(a, at)
+                local best = math.huge
+                for _, b in ipairs(a.boxes) do
+                    local p = b.cf:PointToObjectSpace(at)
+                    local x, z = math.max(math.abs(p.X) - b.half.X, 0), math.max(math.abs(p.Z) - b.half.Z, 0)
+                    best = math.min(best, math.sqrt(x * x + z * z))
+                end
+                return best
+            end
+            local function ticked(id)
+                local v = opt(id, {})
+                return type(v) == 'table' and next(v) ~= nil and v or nil
+            end
+            local function inPicked(id, at)
+                local pick = ticked(id)
+                if not pick then return true end
+                for name, yes in pairs(pick) do
+                    if yes and areas[name] and areaDist(areas[name], at) == 0 then return true end
+                end
+                return false
             end
 
             -- ===== Who is around (4 times a second) ========================
@@ -9977,26 +9706,19 @@ if HUB_CURRENT ~= 'roguecopy' then
                     if m:IsA('Model') and not isPlayer[m] then
                         local name = tostring(m:GetAttribute('DisplayName') or m:GetAttribute('MobType') or m.Name)
                         add(found, m, (m:GetAttribute('Boss') == true and '[Boss] ' or '') .. name)
+                        if found[m] and not inPicked('RQMobsIn', found[m].root.Position) then found[m] = nil end
                     end
                 end
                 actors = found
             end
             -- ===== Places (once a second) ==================================
-            local places = {} -- [key] = { name, pos } for a shrine, { name, boxes, main } for an area
+            local places = {} -- [key] = { id, name, pos } for a shrine or trinket, { id, name, boxes, main } for an area
             local function scanPlaces()
                 local found = {}
-                local regions = on('RQAreas') and RepStorage:FindFirstChild('Regions')
-                for _, region in ipairs(regions and regions:GetChildren() or {}) do
-                    local key = 'area ' .. region.Name -- one label per name, however many boxes it has
-                    local a = found[key] or { name = region.Name, boxes = {}, size = 0 }
-                    for _, p in ipairs(region:IsA('BasePart') and { region } or region:GetDescendants()) do
-                        if p:IsA('BasePart') then
-                            local box = { cf = p.CFrame, half = p.Size * 0.5, pos = p.Position }
-                            a.boxes[#a.boxes + 1] = box
-                            if p.Size.X * p.Size.Z > a.size then a.size, a.main = p.Size.X * p.Size.Z, box end
-                        end
-                    end
-                    if a.main then found[key] = a end
+                scanAreas()
+                local pick = ticked('RQAreasIn')
+                for name, a in pairs(on('RQAreas') and areas or {}) do
+                    if not pick or pick[name] then found['area ' .. name] = a end
                 end
                 local world = on('RQShrines') and workspace:FindFirstChild('World')
                 local shrines = world and world:FindFirstChild('Shrines')
@@ -10005,22 +9727,24 @@ if HUB_CURRENT ~= 'roguecopy' then
                     for _, n in ipairs(string.split(LocalPlayer:GetAttribute('KnownShrines') or '', '\n')) do known[n] = true end
                     for _, d in ipairs(shrines:GetDescendants()) do
                         local pos = d:GetAttribute('ShrinePosition')
-                        if pos then found[d] = { name = d.Name .. (known[d.Name] and '' or ' (unvisited)'), pos = pos } end
+                        if pos then found[d] = { id = 'RQShrines', name = d.Name .. (known[d.Name] and '' or ' (unvisited)'), pos = pos } end
+                    end
+                end
+                for _, obj in ipairs(on('RQTrinkets') and trinkets() or {}) do
+                    local ok, kind = pcall(trinketType, obj)
+                    kind = ok and type(kind) == 'table' and kind or {}
+                    local pos = obj:GetPivot().Position
+                    if inPicked('RQTrinketsIn', pos) then
+                        found[obj] = { id = 'RQTrinkets', name = kind.Name or 'Unknown', color = kind.Color, pos = pos, inst = obj }
                     end
                 end
                 places = found
             end
             -- Where an area's label goes, and how far its nearest edge is (0 = above or inside it).
             local function areaSpot(a, me)
-                local best = math.huge
-                for _, b in ipairs(a.boxes) do
-                    local p = b.cf:PointToObjectSpace(me)
-                    local x, z = math.max(math.abs(p.X) - b.half.X, 0), math.max(math.abs(p.Z) - b.half.Z, 0)
-                    best = math.min(best, math.sqrt(x * x + z * z))
-                end
                 -- the boxes are very tall: keep the label near your height instead of up in the sky
                 local c, hy = a.main.pos, a.main.half.Y
-                return Vector3.new(c.X, math.clamp(me.Y, c.Y - hy, c.Y + hy), c.Z), best
+                return Vector3.new(c.X, math.clamp(me.Y, c.Y - hy, c.Y + hy), c.Z), areaDist(a, me)
             end
 
             local acc, placeAcc = 1, 1
@@ -10102,14 +9826,14 @@ if HUB_CURRENT ~= 'roguecopy' then
                     end
                 end
                 for key, e in pairs(places) do
-                    local id = e.boxes and 'RQAreas' or 'RQShrines'
+                    local id = e.id
                     local pos, dist = e.pos, nil
                     if e.boxes then pos, dist = areaSpot(e, me) else dist = (pos - me).Magnitude end
-                    local sp = on(id) and dist <= opt(id .. 'Dist', 3000) and cam:WorldToViewportPoint(pos)
+                    local sp = on(id) and not (e.inst and not e.inst.Parent) and dist <= opt(id .. 'Dist', 3000) and cam:WorldToViewportPoint(pos)
                     local o = placeDraws[key]
                     if sp and sp.Z > 0 then
                         if not o then o = { label = text(14) }; placeDraws[key] = o end
-                        o.label.Visible, o.label.Color = true, opt(id .. 'Color')
+                        o.label.Visible, o.label.Color = true, e.color or opt(id .. 'Color')
                         o.label.Text = e.name .. '\n' .. (dist < 1 and 'you are here' or ('%d studs'):format(math.floor(dist)))
                         o.label.Position = Vector2.new(sp.X, sp.Y)
                     elseif o then

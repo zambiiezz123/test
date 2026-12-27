@@ -157,6 +157,7 @@ if HUB_CURRENT ~= 'roguecopy' then
     local RepStorage = game:GetService('ReplicatedStorage')
     local UIS        = game:GetService('UserInputService')
     local hubConns   = {} -- tracked connections, disconnected on unload
+    local hubIgnore  = { 'MenuKeybind' } -- option ids that are never saved in configs
     local function htrack(c) hubConns[#hubConns + 1] = c; return c end
 
     local Window = Library:CreateWindow({
@@ -9456,21 +9457,24 @@ if HUB_CURRENT ~= 'roguecopy' then
         end })
     elseif HUB_CURRENT == 'requiem' then
         -- ===== REQUIEM (combat RPG) - SAFE MODE ============================
-        -- Bare player / mob ESP and health bars, nothing else (user's choice).
+        -- Player / mob ESP, health bars, and area / shrine labels, plus a small part cache (user's choice).
         -- It only reads the world and draws with the Drawing API: no movement, no
-        -- lighting changes, no instances created, no hooks, no remotes. Keep it so:
+        -- lighting changes, no hooks, no remotes. The part cache only clones, and its
+        -- clones never enter the game's tree. Keep it so:
         -- the server puts players back ("anticheat" admin command) and has a fly
         -- check with marks and bans ("antiair").
         -- From the decompiled client: everything that fights is in
         -- workspace.World.Live (mobs carry MobType, bosses Boss=true). The map
-        -- streams, so only what is loaded near you can show.
+        -- streams, so only fighters loaded near you can show. Areas and shrines don't
+        -- depend on that: area boxes are in ReplicatedStorage.Regions, and shrines carry
+        -- a ShrinePosition attribute (both are what the game's own map uses).
         (function()
             local Players     = game:GetService('Players')
             local LocalPlayer = Players.LocalPlayer
             local PLACES = { [90434073119702] = 'Menu', [105979395375371] = 'World', [104967921862059] = 'Memory',
                 [120591094072950] = 'Conquest', [107191582938732] = 'Dungeon', [118832594499817] = 'Spirit', [126280973139833] = 'Rite' }
 
-            local Tabs = { Esp = Window:AddTab('ESP'), Misc = Window:AddTab('Misc') }
+            local Tabs = { Esp = Window:AddTab('ESP'), Cache = Window:AddTab('Part Cache'), Misc = Window:AddTab('Misc') }
             local function on(id) local t = Toggles[id]; return t and t.Value or false end
             local function opt(id, d) local o = Options[id]; local v = o and o.Value; if v == nil then return d end; return v end
 
@@ -9483,13 +9487,143 @@ if HUB_CURRENT ~= 'roguecopy' then
                 :AddKeyPicker('RQMobsKey', { Default = 'None', SyncToggleState = true, Mode = 'Toggle', Text = 'Mob ESP' })
             EBox:AddSlider('RQPlayersDist', { Text = 'Player distance', Default = 2000, Min = 50, Max = 10000, Rounding = 0, Suffix = ' studs' })
             EBox:AddSlider('RQMobsDist', { Text = 'Mob distance', Default = 800, Min = 50, Max = 5000, Rounding = 0, Suffix = ' studs' })
-            local SBox = Tabs.Esp:AddRightGroupbox('Show')
+            local PBox = Tabs.Esp:AddLeftGroupbox('Places')
+            PBox:AddToggle('RQAreas', { Text = 'Areas', Default = false, Tooltip = 'Name of each area and how far its edge is.' })
+                :AddColorPicker('RQAreasColor', { Default = Color3.fromRGB(230, 200, 140), Title = 'Area color' })
+                :AddKeyPicker('RQAreasKey', { Default = 'None', SyncToggleState = true, Mode = 'Toggle', Text = 'Area ESP' })
+            PBox:AddToggle('RQShrines', { Text = 'Shrines', Default = false, Tooltip = 'Marks the ones you have not visited yet.' })
+                :AddColorPicker('RQShrinesColor', { Default = Color3.fromRGB(120, 230, 230), Title = 'Shrine color' })
+                :AddKeyPicker('RQShrinesKey', { Default = 'None', SyncToggleState = true, Mode = 'Toggle', Text = 'Shrine ESP' })
+            PBox:AddSlider('RQAreasDist', { Text = 'Area distance', Default = 3000, Min = 100, Max = 25000, Rounding = 0, Suffix = ' studs' })
+            PBox:AddSlider('RQShrinesDist', { Text = 'Shrine distance', Default = 5000, Min = 100, Max = 25000, Rounding = 0, Suffix = ' studs' })
+            local SBox = Tabs.Esp:AddRightGroupbox('Show on players and mobs')
             SBox:AddToggle('RQHealthBars', { Text = 'Health bars', Default = true })
             SBox:AddToggle('RQBoxes', { Text = 'Boxes', Default = true })
             SBox:AddToggle('RQNames', { Text = 'Names', Default = true })
             SBox:AddToggle('RQDistance', { Text = 'Distance', Default = true })
 
             buildMiscTab(Tabs.Misc, 'Requiem', PLACES[game.PlaceId], true) -- ids only: the remote spy hooks functions
+
+            -- ===== Part cache (small version of the standalone PartCache.lua) ==
+            -- Clones what is in, or appears in, one folder. Map folders are left out.
+            -- No size limit (user's choice): it keeps everything until you save.
+            ;(function()
+                local NONE = 'None'
+                local NO_MAP = { Map = true, TUNDRA = true, Terrain = true, Regions = true }
+                local canSave = saveinstance and SaveInstanceOptions
+                local CBox = Tabs.Cache:AddLeftGroupbox('Part cache')
+                CBox:AddDropdown('RQCacheFolder', { Text = 'Folder', Values = { NONE }, Default = 1, Multi = false,
+                    Tooltip = 'Effects is where most skill effects appear. Map folders are not listed.' })
+                local folders = {} -- [shown path] = instance
+                local function refresh()
+                    local names = { NONE }
+                    table.clear(folders)
+                    local function walk(node, path, depth)
+                        for _, c in ipairs(node:GetChildren()) do
+                            if (c:IsA('Folder') or c:IsA('Configuration')) and not NO_MAP[c.Name] then
+                                local p = path .. c.Name
+                                -- World itself holds the map, so only what is inside it can be picked
+                                if c.Name ~= 'World' and not folders[p] then folders[p] = c; names[#names + 1] = p end
+                                if depth < 3 then walk(c, p .. '.', depth + 1) end
+                            end
+                        end
+                    end
+                    walk(workspace, '', 1)
+                    table.sort(names, function(a, b) if a == NONE or b == NONE then return a == NONE and b ~= NONE end; return a < b end)
+                    Options.RQCacheFolder:SetValues(names)
+                end
+                CBox:AddButton({ Text = 'Refresh folders', Func = refresh })
+                CBox:AddToggle('RQCacheRecord', { Text = 'Record new things', Default = false, Tooltip = 'Copies everything that appears in the folder while this is on.' })
+                local Status = CBox:AddLabel('Cached: nothing yet')
+
+                local items, parts, fileN = {}, 0, 0
+                local function status() Status:SetText(('Cached: %d things, %d parts'):format(#items, parts)) end
+                -- Writes these copies to their own file, then frees them. Never parented into the game.
+                local function writeFile(list)
+                    fileN = fileN + 1
+                    local path = ('PartCache/Requiem_%s_%d.rbxm'):format(os.date('%Y%m%d_%H%M%S'), fileN)
+                    task.spawn(function()
+                        local root = Instance.new('Folder')
+                        root.Name = 'PartCache'
+                        for _, c in ipairs(list) do c.Parent = root end
+                        local ok, err = pcall(function()
+                            if makefolder then pcall(makefolder, 'PartCache') end
+                            local o = SaveInstanceOptions.new()
+                            o.FilePath, o.IgnoreArchivable, o.DecompileScripts = path, true, false
+                            saveinstance(root, o)
+                            if isfile and not isfile(path) then error('no file was written', 0) end
+                        end)
+                        pcall(function() root:Destroy() end)
+                        Library:Notify(ok and (('Saved %s (%d things) in your Volt workspace folder'):format(path, #list))
+                            or ('Save failed, those copies are lost: ' .. tostring(err)), 6)
+                    end)
+                end
+                -- Hands everything cached so far to a file and starts a fresh cache.
+                local function flush()
+                    local list = items
+                    items, parts = {}, 0
+                    writeFile(list)
+                end
+                local function store(inst)
+                    if not inst.Parent then return false end
+                    local n = inst:IsA('BasePart') and 1 or 0
+                    for _, d in ipairs(inst:GetDescendants()) do if d:IsA('BasePart') then n = n + 1 end end
+                    local ok, copy = pcall(function() return inst:Clone() end)
+                    if not ok or not copy then return false end -- the game marked it as not copyable
+                    items[#items + 1] = copy
+                    parts = parts + n
+                    return true
+                end
+                local function picked()
+                    local f = folders[opt('RQCacheFolder', NONE)]
+                    return f and f.Parent and f or nil
+                end
+                local watch, watched
+                local function rewatch()
+                    local f = on('RQCacheRecord') and picked() or nil
+                    if f == watched then return end
+                    if watch then watch:Disconnect() end
+                    watch, watched = nil, f
+                    if not f then return end
+                    watch = f.ChildAdded:Connect(function(c)
+                        task.delay(0.05, function() -- let its contents arrive first
+                            if watched == f and store(c) then status() end
+                        end)
+                    end)
+                end
+                Options.RQCacheFolder:OnChanged(rewatch)
+                Toggles.RQCacheRecord:OnChanged(function()
+                    rewatch()
+                    if on('RQCacheRecord') and not watched then Library:Notify('Pick a folder first', 3) end
+                end)
+                CBox:AddButton({ Text = 'Copy what is there now', Func = function()
+                    local f = picked()
+                    if not f then return Library:Notify('Pick a folder first', 3) end
+                    local n = 0
+                    for _, c in ipairs(f:GetChildren()) do if store(c) then n = n + 1 end end
+                    status()
+                    Library:Notify(('Copied %d things'):format(n), 3)
+                end })
+                local function clear()
+                    for _, c in ipairs(items) do pcall(function() c:Destroy() end) end
+                    items, parts = {}, 0
+                end
+                CBox:AddButton({ Text = 'Save to file', Tooltip = 'Saves what is cached and starts a fresh cache.', Func = function()
+                    if #items == 0 then return Library:Notify('Nothing cached yet', 3) end
+                    if not canSave then return Library:Notify('This executor cannot save models', 4) end
+                    flush(); status()
+                end }):AddButton({ Text = 'Clear', Func = function() clear(); status() end })
+                refresh()
+                status()
+                -- never start recording from a saved config
+                hubIgnore[#hubIgnore + 1] = 'RQCacheRecord'
+                hubIgnore[#hubIgnore + 1] = 'RQCacheFolder'
+                htrack({ Disconnect = function()
+                    if watch then watch:Disconnect() end
+                    watch, watched = nil, nil
+                    clear() -- files already being written keep their own copies
+                end })
+            end)()
 
             if not Drawing then
                 SBox:AddLabel('Your executor has no Drawing API, so ESP cannot draw.', true)
@@ -9522,10 +9656,53 @@ if HUB_CURRENT ~= 'roguecopy' then
                 end
                 actors = found
             end
-            local acc = 1
+            -- ===== Places (once a second) ==================================
+            local places = {} -- [key] = { name, pos } for a shrine, { name, boxes, main } for an area
+            local function scanPlaces()
+                local found = {}
+                local regions = on('RQAreas') and RepStorage:FindFirstChild('Regions')
+                for _, region in ipairs(regions and regions:GetChildren() or {}) do
+                    local key = 'area ' .. region.Name -- one label per name, however many boxes it has
+                    local a = found[key] or { name = region.Name, boxes = {}, size = 0 }
+                    for _, p in ipairs(region:IsA('BasePart') and { region } or region:GetDescendants()) do
+                        if p:IsA('BasePart') then
+                            local box = { cf = p.CFrame, half = p.Size * 0.5, pos = p.Position }
+                            a.boxes[#a.boxes + 1] = box
+                            if p.Size.X * p.Size.Z > a.size then a.size, a.main = p.Size.X * p.Size.Z, box end
+                        end
+                    end
+                    if a.main then found[key] = a end
+                end
+                local world = on('RQShrines') and workspace:FindFirstChild('World')
+                local shrines = world and world:FindFirstChild('Shrines')
+                if shrines then
+                    local known = {}
+                    for _, n in ipairs(string.split(LocalPlayer:GetAttribute('KnownShrines') or '', '\n')) do known[n] = true end
+                    for _, d in ipairs(shrines:GetDescendants()) do
+                        local pos = d:GetAttribute('ShrinePosition')
+                        if pos then found[d] = { name = d.Name .. (known[d.Name] and '' or ' (unvisited)'), pos = pos } end
+                    end
+                end
+                places = found
+            end
+            -- Where an area's label goes, and how far its nearest edge is (0 = above or inside it).
+            local function areaSpot(a, me)
+                local best = math.huge
+                for _, b in ipairs(a.boxes) do
+                    local p = b.cf:PointToObjectSpace(me)
+                    local x, z = math.max(math.abs(p.X) - b.half.X, 0), math.max(math.abs(p.Z) - b.half.Z, 0)
+                    best = math.min(best, math.sqrt(x * x + z * z))
+                end
+                -- the boxes are very tall: keep the label near your height instead of up in the sky
+                local c, hy = a.main.pos, a.main.half.Y
+                return Vector3.new(c.X, math.clamp(me.Y, c.Y - hy, c.Y + hy), c.Z), best
+            end
+
+            local acc, placeAcc = 1, 1
             htrack(RunService.Heartbeat:Connect(function(dt)
-                acc = acc + dt
+                acc, placeAcc = acc + dt, placeAcc + dt
                 if acc >= 0.25 then acc = 0; scan() end
+                if placeAcc >= 1 then placeAcc = 0; scanPlaces() end
             end))
 
             -- ===== Drawing =================================================
@@ -9547,8 +9724,8 @@ if HUB_CURRENT ~= 'roguecopy' then
                 return o
             end
             local function hide(o) for _, d in pairs(o) do d.Visible = false end end
-            local draws = {}
-            local function prune(live)
+            local draws, placeDraws = {}, {}
+            local function prune(draws, live)
                 for m, o in pairs(draws) do
                     if not live[m] then
                         for _, d in pairs(o) do pcall(function() d:Remove() end) end
@@ -9557,10 +9734,12 @@ if HUB_CURRENT ~= 'roguecopy' then
                 end
             end
 
-            htrack(RunService.RenderStepped:Connect(function()
+            local alive = true
+            local function draw()
                 local cam = workspace.CurrentCamera
-                if not cam then return end
-                prune(actors)
+                if not alive or not cam then return end
+                prune(draws, actors)
+                prune(placeDraws, places)
                 local mine = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild('HumanoidRootPart')
                 local me = mine and mine.Position or cam.CFrame.Position
                 local bars, boxes, names, distance = on('RQHealthBars'), on('RQBoxes'), on('RQNames'), on('RQDistance')
@@ -9597,8 +9776,27 @@ if HUB_CURRENT ~= 'roguecopy' then
                         hide(o)
                     end
                 end
-            end))
-            htrack({ Disconnect = function() prune({}) end })
+                for key, e in pairs(places) do
+                    local id = e.boxes and 'RQAreas' or 'RQShrines'
+                    local pos, dist = e.pos, nil
+                    if e.boxes then pos, dist = areaSpot(e, me) else dist = (pos - me).Magnitude end
+                    local sp = on(id) and dist <= opt(id .. 'Dist', 3000) and cam:WorldToViewportPoint(pos)
+                    local o = placeDraws[key]
+                    if sp and sp.Z > 0 then
+                        if not o then o = { label = text(14) }; placeDraws[key] = o end
+                        o.label.Visible, o.label.Color = true, opt(id .. 'Color')
+                        o.label.Text = e.name .. '\n' .. (dist < 1 and 'you are here' or ('%d studs'):format(math.floor(dist)))
+                        o.label.Position = Vector2.new(sp.X, sp.Y)
+                    elseif o then
+                        hide(o)
+                    end
+                end
+            end
+            -- Shift lock moves the camera 2 studs right in the game's own PreRender
+            -- handler (SmoothShiftLock), which runs after ours. Deferring draws once
+            -- every handler is done, so ESP uses the camera you actually see.
+            htrack(RunService.PreRender:Connect(function() task.defer(draw) end))
+            htrack({ Disconnect = function() alive = false; prune(draws, {}); prune(placeDraws, {}) end })
         end)()
     else
         -- ===== UNIVERSAL HUB: any experience NOT registered above ========
@@ -9833,7 +10031,7 @@ if HUB_CURRENT ~= 'roguecopy' then
     ThemeManager:SetLibrary(Library)
     SaveManager:SetLibrary(Library)
     SaveManager:IgnoreThemeSettings()
-    SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
+    SaveManager:SetIgnoreIndexes(hubIgnore)
     ThemeManager:SetFolder('GameHub_' .. HUB_CURRENT)
     SaveManager:SetFolder('GameHub_' .. HUB_CURRENT)
     SaveManager:BuildConfigSection(UITab)

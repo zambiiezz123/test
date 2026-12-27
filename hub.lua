@@ -9473,7 +9473,7 @@ if HUB_CURRENT ~= 'roguecopy' then
             local PLACES = { [90434073119702] = 'Menu', [105979395375371] = 'World', [104967921862059] = 'Memory',
                 [120591094072950] = 'Conquest', [107191582938732] = 'Dungeon', [118832594499817] = 'Spirit', [126280973139833] = 'Rite' }
 
-            local Tabs = { Esp = Window:AddTab('ESP'), Misc = Window:AddTab('Misc') }
+            local Tabs = { Esp = Window:AddTab('ESP'), Trinkets = Window:AddTab('Trinkets'), Mobs = Window:AddTab('Mobs'), Misc = Window:AddTab('Misc') }
             local function on(id) local t = Toggles[id]; return t and t.Value or false end
             local function opt(id, d) local o = Options[id]; local v = o and o.Value; if v == nil then return d end; return v end
 
@@ -9481,17 +9481,11 @@ if HUB_CURRENT ~= 'roguecopy' then
             EBox:AddToggle('RQPlayers', { Text = 'Players', Default = false })
                 :AddColorPicker('RQPlayersColor', { Default = Color3.fromRGB(137, 207, 240), Title = 'Player color' })
                 :AddKeyPicker('RQPlayersKey', { Default = 'None', SyncToggleState = true, Mode = 'Toggle', Text = 'Player ESP' })
-            EBox:AddToggle('RQMobs', { Text = 'Mobs', Default = false })
+            EBox:AddToggle('RQMobs', { Text = 'Mobs', Default = false, Tooltip = 'Choose which ones in the Mobs tab.' })
                 :AddColorPicker('RQMobsColor', { Default = Color3.fromRGB(240, 128, 110), Title = 'Mob color' })
                 :AddKeyPicker('RQMobsKey', { Default = 'None', SyncToggleState = true, Mode = 'Toggle', Text = 'Mob ESP' })
             EBox:AddSlider('RQPlayersDist', { Text = 'Player distance', Default = 2000, Min = 50, Max = 10000, Rounding = 0, Suffix = ' studs' })
             EBox:AddSlider('RQMobsDist', { Text = 'Mob distance', Default = 800, Min = 50, Max = 5000, Rounding = 0, Suffix = ' studs' })
-            -- Which areas each kind of ESP is for. Nothing ticked = everywhere.
-            local function areaPick(box, id, text)
-                box:AddDropdown(id, { Text = text, Values = {}, Default = {}, Multi = true, AllowNull = true,
-                    Tooltip = 'Tick the areas you want. Nothing ticked = everywhere.' })
-            end
-            areaPick(EBox, 'RQMobsIn', 'Mobs only in')
             local PBox = Tabs.Esp:AddLeftGroupbox('Places')
             PBox:AddToggle('RQAreas', { Text = 'Areas', Default = false, Tooltip = 'Name of each area and how far its edge is.' })
                 :AddColorPicker('RQAreasColor', { Default = Color3.fromRGB(230, 200, 140), Title = 'Area color' })
@@ -9499,11 +9493,11 @@ if HUB_CURRENT ~= 'roguecopy' then
             PBox:AddToggle('RQShrines', { Text = 'Shrines', Default = false, Tooltip = 'Marks the ones you have not visited yet.' })
                 :AddColorPicker('RQShrinesColor', { Default = Color3.fromRGB(120, 230, 230), Title = 'Shrine color' })
                 :AddKeyPicker('RQShrinesKey', { Default = 'None', SyncToggleState = true, Mode = 'Toggle', Text = 'Shrine ESP' })
-            PBox:AddToggle('RQTrinkets', { Text = 'Trinkets', Default = false, Tooltip = 'Trinkets, ores and plants on the ground, in their rarity color.' })
+            PBox:AddToggle('RQTrinkets', { Text = 'Trinkets', Default = false, Tooltip = 'Trinkets, ores and plants on the ground, in their rarity color. Choose which ones in the Trinkets tab.' })
                 :AddColorPicker('RQTrinketsColor', { Default = Color3.fromRGB(255, 213, 128), Title = 'Unknown trinket color' })
                 :AddKeyPicker('RQTrinketsKey', { Default = 'None', SyncToggleState = true, Mode = 'Toggle', Text = 'Trinket ESP' })
-            areaPick(PBox, 'RQAreasIn', 'Show these areas')
-            areaPick(PBox, 'RQTrinketsIn', 'Trinkets only in')
+            PBox:AddDropdown('RQAreasIn', { Text = 'Show these areas', Values = {}, Default = {}, Multi = true, AllowNull = true,
+                Tooltip = 'Tick the areas you want labels for. Nothing ticked = all of them.' })
             PBox:AddSlider('RQAreasDist', { Text = 'Area distance', Default = 3000, Min = 100, Max = 25000, Rounding = 0, Suffix = ' studs' })
             PBox:AddSlider('RQShrinesDist', { Text = 'Shrine distance', Default = 5000, Min = 100, Max = 25000, Rounding = 0, Suffix = ' studs' })
             PBox:AddSlider('RQTrinketsDist', { Text = 'Trinket distance', Default = 5000, Min = 50, Max = 25000, Rounding = 0, Suffix = ' studs' })
@@ -9558,12 +9552,16 @@ if HUB_CURRENT ~= 'roguecopy' then
                     ['87431989923529'] = 'Echo Orb', ['118444140679418'] = 'Key of the Immortal', ['103934699195843'] = 'Mythic Present',
                 },
                 Other = {
+                    ['81919422592580'] = 'Bells', ['124357793720035'] = 'Holly Sprig',
                     ['71259398359181 196,184,156'] = 'Bone', ['80557050003079'] = 'Christmas Bauble', ['104975357055680'] = 'Christmas Cordial',
                     ['120,96,168 36,34,42 40,38,46 44,42,50 52,48,60'] = 'Dark Stone', ['116117560730731 14,12,18'] = 'Eye Reroll',
                     ['99309968402607'] = 'Fairy Reroll', ['123185514926517'] = 'Fine Gift Box', ['71468351410853'] = 'Forge Scroll',
                     ['132968451140193'] = 'Gift Box', ['70975461486270'] = 'Katagami', ['134300183492634'] = 'Slot or Stance Token',
                 },
             }
+            -- Plants whose real names we don't know yet, numbered so they can be told apart.
+            -- A name from a backpack wins over these.
+            local UNNAMED = { ['119298720237203'] = 'Plant 1', ['133755949480140'] = 'Plant 2', ['75311627320424'] = 'Plant 3', ['117057014932703'] = 'Plant 4' }
             local RARITY = { Common = Color3.fromRGB(200, 200, 200), Uncommon = Color3.fromRGB(120, 220, 160), Rare = Color3.fromRGB(120, 180, 255),
                 Legendary = Color3.fromRGB(255, 105, 190), Mythic = Color3.fromRGB(232, 98, 86) } -- the game's own colors; Other uses the menu color
             local function rgb(c)
@@ -9593,13 +9591,102 @@ if HUB_CURRENT ~= 'roguecopy' then
                 end
                 return keys
             end
-            local function trinketType(obj)
-                for _, key in ipairs(trinketKeys(obj)) do
+            local function listed(keys)
+                for _, key in ipairs(keys) do
                     for rarity, list in pairs(TRINKETS) do
                         if list[key] then return { Name = list[key], Color = RARITY[rarity] } end
                     end
                 end
                 return nil
+            end
+            -- An item in someone's backpack has the same model and its real name, so what is not
+            -- in the list yet gets its name from there. false = two items look like that.
+            local learned, seenTools = {}, setmetatable({}, { __mode = 'k' })
+            local function learn()
+                for _, p in ipairs(Players:GetPlayers()) do
+                    for _, holder in ipairs({ p:FindFirstChild('Backpack') or false, p.Character or false }) do
+                        for _, tool in ipairs(holder and holder:GetChildren() or {}) do
+                            local kind = tool:IsA('Tool') and not seenTools[tool] and tool:GetAttribute('Category')
+                            if kind == 'Trinket' or kind == 'Ingredient' then
+                                seenTools[tool] = true
+                                local keys = trinketKeys(tool)
+                                for _, key in ipairs(listed(keys) and {} or keys) do
+                                    if key ~= '' and not key:find('^%d+$') then -- a bare mesh id can be shared
+                                        local old = learned[key]
+                                        if old == nil then learned[key] = { Name = tool.Name, Color = RARITY[tool:GetAttribute('Rarity')], Learned = key }
+                                        elseif old and old.Name ~= tool.Name then learned[key] = false end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            -- The game puts a sparkle on trinkets and relics but not on plants.
+            local function unknownName(obj)
+                return (obj:FindFirstChild('TrinketShineFX', true) or obj:FindFirstChild('RelicShineFX', true)) and 'Unknown' or 'Unknown plant'
+            end
+            local function trinketType(obj)
+                local keys = trinketKeys(obj)
+                local known = listed(keys)
+                for _, key in ipairs(known and {} or keys) do known = known or learned[key] or nil end
+                for _, key in ipairs(known and {} or keys) do
+                    if UNNAMED[key] then known = { Name = UNNAMED[key], Learned = key } end
+                end
+                return known
+            end
+
+            -- ===== Checkboxes: one for every trinket and mob ===============
+            local function tickBoxes(tab, prefix, groups)
+                local all = {}
+                local function setAll(ids, value) for _, id in ipairs(ids) do Toggles[id]:SetValue(value) end end
+                local Top = tab:AddLeftGroupbox('Choose what to show')
+                for i, g in ipairs(groups) do
+                    local box, ids = i % 2 == 1 and tab:AddRightGroupbox(g.title) or tab:AddLeftGroupbox(g.title), {}
+                    box:AddButton({ Text = 'All ' .. g.title:lower(), Func = function() setAll(ids, true) end })
+                        :AddButton({ Text = 'No ' .. g.title:lower(), Func = function() setAll(ids, false) end })
+                    for _, item in ipairs(g) do
+                        local id = prefix .. item[1]:gsub('%W', '')
+                        ids[#ids + 1], all[#all + 1] = id, id
+                        box:AddToggle(id, { Text = item[2] or item[1], Default = true, Tooltip = item[3] })
+                    end
+                end
+                Top:AddButton({ Text = 'Tick all ' .. tab.what, Func = function() setAll(all, true) end })
+                    :AddButton({ Text = 'Untick all ' .. tab.what, Func = function() setAll(all, false) end })
+            end
+            -- Real items nobody has given us a model of yet; learn() can still name them.
+            local NO_MODEL = { Uncommon = { 'Stoneshroom' }, Rare = { 'Dragons Bloom', 'Rotflower' },
+                Legendary = { 'Corrupted Relic', 'Deathless Bloom', "Dragon's Key", 'Sacred Tear', 'Soul Core', "Uriel's Tear" } }
+            local groups = {}
+            for _, rarity in ipairs({ 'Common', 'Uncommon', 'Rare', 'Legendary', 'Mythic', 'Other' }) do
+                local names = table.clone(NO_MODEL[rarity] or {})
+                for _, name in pairs(TRINKETS[rarity]) do names[#names + 1] = name end
+                table.sort(names)
+                local g = { title = rarity }
+                for _, name in ipairs(names) do g[#g + 1] = { name } end
+                if rarity == 'Other' then 
+                    for n = 1, 4 do g[#g + 1] = { 'Plant ' .. n, nil, 'A plant whose real name we do not know yet.' } end
+                    g[#g + 1] = { 'Unknown plant', nil, 'Flowers and other plants that are not in these lists.' }
+                    g[#g + 1] = { 'Unknown', nil, 'Anything else that is not in these lists.' }
+                end
+                groups[#groups + 1] = g
+            end
+            Tabs.Trinkets.what = 'trinkets'
+            tickBoxes(Tabs.Trinkets, 'RQT_', groups)
+            Tabs.Mobs.what = 'mobs'
+            tickBoxes(Tabs.Mobs, 'RQM_', { -- MobType, and its name in the game's bestiary where that differs
+                { title = 'Monsters', { 'Fallen' }, { 'Scorpion', 'Gravestinger (scorpion)' }, { 'ScorpionBlack', 'Gravestinger, black' }, { 'ScorpionTundra', 'Gravestinger, tundra' },
+                    { 'Kagemen' }, { 'Severed' }, { 'Slime' }, { 'SunrotHusk', 'Sunrot Husk' }, { 'SwordMonkey', 'Sword Monkey' }, { 'WeepingAngel', 'Weeping Angel' }, { 'Wolf' } },
+                { title = 'Bosses', { 'BoneWyrm', 'Bone Wyrm' }, { 'Genimaru' }, { 'KingSlime', 'Slime King' }, { 'Mogar' }, { 'SixArmPuppet', 'Silent Doll' }, { 'WeepingGod', 'Weeping God' } },
+                { title = 'Fighters', { 'AshenCourtMember', 'Ashen Court' }, { 'BlackBoneTribe', 'Black Bone Tribe' }, { 'CourtRetainer', 'Court Retainer' }, { 'GunHunter', 'Gun Hunter' },
+                    { 'ManButcher', 'Man Butcher' }, { 'NomadRogue', 'Nomad Rogue' }, { 'PlayerNPC', 'Bandits and other fighters' }, { 'RedCommunionCultist', 'Red Communion' },
+                    { 'ScorchedNomad', 'Scorched Nomad' }, { 'Trainee' }, { 'UniversityScholar', 'University Scholar' }, { 'VeiledHandAssassin', 'Veiled Hand' } },
+                { title = 'Townsfolk', { 'Ancestor' }, { 'Captive' }, { 'Courier' }, { 'Patient' }, { 'TownGuard', 'Town Guard' }, { 'Traveler' }, { 'Villager' },
+                    { 'VillagerWoman', 'Villager (woman)' }, { 'Wanderer' }, { 'Other', 'Anything else', 'Mobs that are not in these lists.' } },
+            })
+            local function chosen(prefix, name, fallback)
+                local id = prefix .. name:gsub('%W', '')
+                return on(Toggles[id] and id or prefix .. fallback:gsub('%W', ''))
             end
 
             local function trinkets()
@@ -9609,22 +9696,30 @@ if HUB_CURRENT ~= 'roguecopy' then
                 end
                 return out
             end
-            PBox:AddButton({ Text = 'Copy unknown trinkets', Tooltip = 'Copies the library keys of everything in workspace.Harvest that has no name yet, one line per kind.', Func = function()
-                local lines = {}
+            PBox:AddButton({ Text = 'Copy unknown trinkets', Tooltip = 'Copies the library keys of everything around that is not in the list yet, with its name if a backpack gave it away. The numbered plants count too.', Func = function()
+                local lines, count = {}, 0
                 for _, obj in ipairs(trinkets()) do
-                    if not trinketType(obj) then
-                        local line = table.concat(trinketKeys(obj), ' | ')
+                    local kind = trinketType(obj)
+                    if not kind or kind.Learned then
+                        count = count + 1
+                        local line = (kind and kind.Name or unknownName(obj)) .. ': ' .. table.concat(trinketKeys(obj), ' | ')
                         if not table.find(lines, line) then lines[#lines + 1] = line end
                     end
                 end
                 if #lines == 0 then return Library:Notify('Nothing unknown around right now', 3) end
                 if not setclipboard then return Library:Notify('This executor cannot copy to the clipboard', 4) end
                 setclipboard(table.concat(lines, '\n'))
-                Library:Notify(('Copied %d unknown'):format(#lines), 3)
+                Library:Notify(('Copied %d kinds, that covers all %d unknown things around'):format(#lines, count), 5)
             end })
             local SBox = Tabs.Esp:AddRightGroupbox('Show on players and mobs')
             SBox:AddToggle('RQHealthBars', { Text = 'Health bars', Default = true })
             SBox:AddToggle('RQBoxes', { Text = 'Boxes', Default = true })
+            SBox:AddDropdown('RQBoxStyle', { Text = 'Box style', Values = { 'Corners', 'Full', 'Soft fill' }, Default = 1, Multi = false,
+                Tooltip = 'Far away targets always get a simpler shape.' })
+            SBox:AddDropdown('RQBarStyle', { Text = 'Health bar style', Values = { 'Slim', 'Segmented', 'Under' }, Default = 1, Multi = false,
+                Tooltip = 'White on a bar is health that was just lost.' })
+            SBox:AddToggle('RQPosture', { Text = 'Posture bar (mobs)', Default = true,
+                Tooltip = 'Fills up as their guard wears down; full means broken. Mobs and bosses only: the game never tells you another player\'s posture.' })
             SBox:AddToggle('RQNames', { Text = 'Names', Default = true })
             SBox:AddToggle('RQDistance', { Text = 'Distance', Default = true })
 
@@ -9657,7 +9752,7 @@ if HUB_CURRENT ~= 'roguecopy' then
                 table.sort(names)
                 if table.concat(names, '\n') ~= areaNames then
                     areaNames = table.concat(names, '\n')
-                    for _, id in ipairs({ 'RQMobsIn', 'RQAreasIn', 'RQTrinketsIn' }) do Options[id]:SetValues(names) end
+                    Options.RQAreasIn:SetValues(names)
                 end
             end
             scanAreas() -- before a saved config loads, or its ticks would be dropped
@@ -9675,21 +9770,13 @@ if HUB_CURRENT ~= 'roguecopy' then
                 local v = opt(id, {})
                 return type(v) == 'table' and next(v) ~= nil and v or nil
             end
-            local function inPicked(id, at)
-                local pick = ticked(id)
-                if not pick then return true end
-                for name, yes in pairs(pick) do
-                    if yes and areas[name] and areaDist(areas[name], at) == 0 then return true end
-                end
-                return false
-            end
 
             -- ===== Who is around (4 times a second) ========================
             local actors = {} -- [model] = { hum, root, name, player }
-            local function add(found, model, name, player)
+            local function add(found, model, name, player, boss)
                 local hum = model:FindFirstChildOfClass('Humanoid')
                 local root = model:FindFirstChild('HumanoidRootPart') or model.PrimaryPart
-                if hum and root then found[model] = { hum = hum, root = root, name = name, player = player } end
+                if hum and root then found[model] = { hum = hum, root = root, name = name, player = player, boss = boss } end
             end
             local function scan()
                 local found, isPlayer = {}, {}
@@ -9705,8 +9792,8 @@ if HUB_CURRENT ~= 'roguecopy' then
                 for _, m in ipairs(live and live:GetChildren() or {}) do
                     if m:IsA('Model') and not isPlayer[m] then
                         local name = tostring(m:GetAttribute('DisplayName') or m:GetAttribute('MobType') or m.Name)
-                        add(found, m, (m:GetAttribute('Boss') == true and '[Boss] ' or '') .. name)
-                        if found[m] and not inPicked('RQMobsIn', found[m].root.Position) then found[m] = nil end
+                        add(found, m, (m:GetAttribute('Boss') == true and '[Boss] ' or '') .. name, nil, m:GetAttribute('Boss') == true)
+                        if not chosen('RQM_', tostring(m:GetAttribute('MobType')), 'Other') then found[m] = nil end
                     end
                 end
                 actors = found
@@ -9727,15 +9814,17 @@ if HUB_CURRENT ~= 'roguecopy' then
                     for _, n in ipairs(string.split(LocalPlayer:GetAttribute('KnownShrines') or '', '\n')) do known[n] = true end
                     for _, d in ipairs(shrines:GetDescendants()) do
                         local pos = d:GetAttribute('ShrinePosition')
-                        if pos then found[d] = { id = 'RQShrines', name = d.Name .. (known[d.Name] and '' or ' (unvisited)'), pos = pos } end
+                        if pos then found[d] = { id = 'RQShrines', name = d.Name .. (known[d.Name] and '' or ' (unvisited)'), visited = known[d.Name], pos = pos } end
                     end
                 end
+                if on('RQTrinkets') then pcall(learn) end
                 for _, obj in ipairs(on('RQTrinkets') and trinkets() or {}) do
                     local ok, kind = pcall(trinketType, obj)
                     kind = ok and type(kind) == 'table' and kind or {}
                     local pos = obj:GetPivot().Position
-                    if inPicked('RQTrinketsIn', pos) then
-                        found[obj] = { id = 'RQTrinkets', name = kind.Name or 'Unknown', color = kind.Color, pos = pos, inst = obj }
+                    local unknown = not (ok and kind.Name and not kind.Learned) and unknownName(obj) or 'Unknown'
+                    if chosen('RQT_', kind.Name or unknown, unknown) then
+                        found[obj] = { id = 'RQTrinkets', name = kind.Name or unknown, color = kind.Color, pos = pos, inst = obj }
                     end
                 end
                 places = found
@@ -9755,31 +9844,156 @@ if HUB_CURRENT ~= 'roguecopy' then
             end))
 
             -- ===== Drawing =================================================
-            local BLACK, WHITE = Color3.new(0, 0, 0), Color3.new(1, 1, 1)
-            local function square(filled, thickness, color)
-                local d = Drawing.new('Square')
-                d.Visible, d.Filled, d.Thickness, d.Color = false, filled, thickness, color
-                return d
+            -- Every target has its own set of shapes, made when first needed. Each frame
+            -- marks the ones it used and hides the rest, so changing style leaves nothing behind.
+            local BLACK, SOFT, GREY = Color3.new(0, 0, 0), Color3.fromRGB(240, 240, 240), Color3.fromRGB(185, 190, 198)
+            local BOSS, LOST = Color3.fromRGB(255, 200, 90), Color3.fromRGB(235, 235, 235)
+            local POSTURE, POSTURE_HOT = Color3.fromRGB(236, 184, 72), Color3.fromRGB(255, 112, 48)
+            local HP_FULL, HP_HALF, HP_LOW = Color3.fromRGB(94, 214, 126), Color3.fromRGB(240, 196, 84), Color3.fromRGB(232, 72, 72)
+            local FONT = Drawing.Fonts and Drawing.Fonts.Plex or 2
+            local function round(n) return math.floor(n + 0.5) end
+            local function set(s, key, value)
+                if s.was[key] ~= value then s.was[key] = value; s.obj[key] = value end -- only what changed
             end
-            local function text(size)
-                local d = Drawing.new('Text')
-                d.Visible, d.Size, d.Center, d.Outline, d.Color = false, size, true, true, WHITE
-                return d
+            local function shape(o, key, kind, z, color, opacity)
+                local s = o.shapes[key]
+                if not s then
+                    s = { obj = Drawing.new(kind), was = {} }
+                    o.shapes[key] = s
+                    set(s, 'Visible', false)
+                    pcall(set, s, 'ZIndex', z)
+                    if kind == 'Text' then
+                        set(s, 'Center', true)
+                        set(s, 'Outline', true)
+                        pcall(set, s, 'Font', FONT)
+                    end
+                end
+                s.used = true
+                set(s, 'Color', color)
+                set(s, 'Transparency', opacity) -- 1 = solid
+                return s
             end
-            local function newDraw()
-                local o = { back = square(false, 3, BLACK), box = square(false, 1, WHITE), hpBack = square(true, 1, BLACK), hp = square(true, 1, WHITE),
-                    name = text(13), dist = text(12) }
-                pcall(function() o.box.ZIndex, o.hp.ZIndex = 2, 2 end) -- above their black backing
+            local function rect(o, key, z, x, y, w, h, color, opacity)
+                local s = shape(o, key, 'Square', z, color, opacity)
+                set(s, 'Filled', true)
+                set(s, 'Position', Vector2.new(x, y))
+                set(s, 'Size', Vector2.new(w, h))
+            end
+            local function frame(o, key, z, x, y, w, h, thickness, color, opacity)
+                local s = shape(o, key, 'Square', z, color, opacity)
+                set(s, 'Filled', false)
+                set(s, 'Thickness', thickness)
+                set(s, 'Position', Vector2.new(x, y))
+                set(s, 'Size', Vector2.new(w, h))
+            end
+            local function diamond(o, key, z, x, y, r, color, opacity)
+                local s = shape(o, key, 'Quad', z, color, opacity)
+                set(s, 'Filled', true)
+                set(s, 'PointA', Vector2.new(x, y - r))
+                set(s, 'PointB', Vector2.new(x + r, y))
+                set(s, 'PointC', Vector2.new(x, y + r))
+                set(s, 'PointD', Vector2.new(x - r, y))
+            end
+            local function text(o, key, x, y, size, str, color, opacity)
+                local s = shape(o, key, 'Text', 5, color, opacity)
+                set(s, 'Size', size)
+                set(s, 'Text', str)
+                set(s, 'Position', Vector2.new(x, y))
+            end
+            local function finish(o) -- show what this frame used, hide the rest
+                for _, s in pairs(o.shapes) do
+                    set(s, 'Visible', s.used == true)
+                    s.used = false
+                end
+            end
+            local draws, placeDraws = {}, {}
+            local function slot(draws, key)
+                local o = draws[key]
+                if not o then o = { shapes = {} }; draws[key] = o end
                 return o
             end
-            local function hide(o) for _, d in pairs(o) do d.Visible = false end end
-            local draws, placeDraws = {}, {}
             local function prune(draws, live)
-                for m, o in pairs(draws) do
-                    if not live[m] then
-                        for _, d in pairs(o) do pcall(function() d:Remove() end) end
-                        draws[m] = nil
+                for key, o in pairs(draws) do
+                    if not live[key] then
+                        for _, s in pairs(o.shapes) do pcall(function() s.obj:Remove() end) end
+                        draws[key] = nil
                     end
+                end
+            end
+
+            local function studs(n) return n < 1000 and ('%d st'):format(math.floor(n)) or ('%.1fk st'):format(n / 1000) end
+            -- Solid up close, fainter from halfway to the distance limit.
+            local function fade(dist, maxD) return 1 - 0.45 * math.clamp((dist / maxD - 0.5) * 2, 0, 1) end
+            local function hpColor(p)
+                if p >= 0.5 then return HP_HALF:Lerp(HP_FULL, (p - 0.5) * 2) end
+                return HP_LOW:Lerp(HP_HALF, math.clamp((p - 0.2) / 0.3, 0, 1))
+            end
+            local function corners(o, x, y, w, h, color, f)
+                local t = h >= 60 and 2 or 1
+                local tall = math.clamp(round(h * 0.22), 4, 14)
+                local wide = math.min(tall, math.floor(w * 0.35))
+                for i = 0, 3 do
+                    local right, low = i % 2 == 1, i >= 2
+                    local hx, hy = right and x + w - wide or x, low and y + h - t or y
+                    local vx, vy = right and x + w - t or x, low and y + h - tall or y + t
+                    rect(o, 'cornerHB' .. i, 1, hx - 1, hy - 1, wide + 2, t + 2, BLACK, 0.6 * f)
+                    rect(o, 'cornerVB' .. i, 1, vx - 1, low and vy - 1 or vy + 1, t + 2, tall - t, BLACK, 0.6 * f) -- never overlaps the other one
+                    rect(o, 'cornerH' .. i, 3, hx, hy, wide, t, color, f)
+                    rect(o, 'cornerV' .. i, 3, vx, vy, t, tall - t, color, f)
+                end
+            end
+            local function box(o, style, x, y, w, h, color, f)
+                if style == 'Corners' and h >= 24 then return corners(o, x, y, w, h, color, f) end
+                if style == 'Soft fill' then rect(o, 'fill', 2, x + 1, y + 1, w - 2, h - 2, color, 0.14 * f) end
+                frame(o, 'back', 1, x, y, w, h, 3, BLACK, 0.6 * f)
+                frame(o, 'box', 3, x, y, w, h, 1, color, 0.95 * f)
+            end
+            -- Health glides to its new value, and what was just lost stays white for a moment.
+            local function glide(o, hp, now)
+                if not o.seen or now - o.seen > 0.25 then o.hp, o.lost, o.goal, o.hold = hp, hp, hp, 0 end
+                local dt = math.clamp(now - (o.seen or now), 0, 0.1)
+                o.seen = now
+                if hp < o.goal then o.hold = now + 0.35 end
+                o.goal = hp
+                o.hp = o.hp + (hp - o.hp) * (1 - math.exp(-14 * dt))
+                if math.abs(hp - o.hp) < 0.002 then o.hp = hp end
+                if o.lost < o.hp then o.lost = o.hp
+                elseif now >= o.hold then o.lost = o.lost + (o.hp - o.lost) * (1 - math.exp(-6 * dt)) end
+            end
+            local function sideBar(o, x, y, h, f, marks)
+                local w = h >= 60 and 3 or 2
+                local left, full, lost = x - w - 4, math.max(round(h * o.hp), 1), round(h * o.lost)
+                rect(o, 'hpBack', 1, left - 1, y - 1, w + 2, h + 2, BLACK, 0.6 * f)
+                if lost > full then rect(o, 'hpLost', 2, left, y + h - lost, w, lost - full, LOST, 0.55 * f) end
+                rect(o, 'hp', 3, left, y + h - full, w, full, hpColor(o.hp), f)
+                if marks and h >= 48 then
+                    for i = 1, 3 do rect(o, 'hpMark' .. i, 4, left, y + round(h * i / 4), w, 1, BLACK, 0.9 * f) end
+                end
+            end
+            local function underBar(o, cx, y, w, f)
+                local left, full, lost = round(cx - w / 2), math.max(round(w * o.hp), 1), round(w * o.lost)
+                rect(o, 'hpBack', 1, left - 1, y, w + 2, 4, BLACK, 0.6 * f)
+                if lost > full then rect(o, 'hpLost', 2, left + full, y + 1, lost - full, 2, LOST, 0.55 * f) end
+                rect(o, 'hp', 3, left, y + 1, full, 2, hpColor(o.hp), f)
+            end
+
+            -- 0 = steady, 1 = broken. Not there until a mob has taken some, and players don't have it.
+            local function postureOf(m, a)
+                if a.player then return 0 end
+                if m:GetAttribute('DeathblowOpen') == true then return 1 end
+                return math.clamp((tonumber(m:GetAttribute('Posture')) or 0) / math.max(tonumber(m:GetAttribute('MaxPosture')) or 100, 1), 0, 1)
+            end
+            -- Mirrors the health bar on the right side, or sits right below the one underneath.
+            local function postureBar(o, under, x, y, w, h, p, f)
+                local color = POSTURE:Lerp(POSTURE_HOT, math.clamp((p - 0.75) / 0.25, 0, 1)) -- heats up near the break, like the game's boss bar
+                if under then
+                    local full = math.max(round(w * p), 1)
+                    rect(o, 'poBack', 1, x - 1, y, w + 2, 4, BLACK, 0.6 * f)
+                    rect(o, 'po', 3, x, y + 1, full, 2, color, f)
+                else
+                    local full, wide = math.max(round(h * p), 1), h >= 60 and 3 or 2
+                    rect(o, 'poBack', 1, x + w + 3, y - 1, wide + 2, h + 2, BLACK, 0.6 * f)
+                    rect(o, 'po', 3, x + w + 4, y + h - full, wide, full, color, f)
                 end
             end
 
@@ -9789,9 +10003,12 @@ if HUB_CURRENT ~= 'roguecopy' then
                 if not alive or not cam then return end
                 prune(draws, actors)
                 prune(placeDraws, places)
+                local now = os.clock()
                 local mine = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild('HumanoidRootPart')
                 local me = mine and mine.Position or cam.CFrame.Position
                 local bars, boxes, names, distance = on('RQHealthBars'), on('RQBoxes'), on('RQNames'), on('RQDistance')
+                local posture = on('RQPosture')
+                local boxStyle, barStyle = opt('RQBoxStyle', 'Corners'), opt('RQBarStyle', 'Slim')
                 for m, a in pairs(actors) do
                     local pos = a.root.Position
                     local dist = (pos - me).Magnitude
@@ -9799,45 +10016,82 @@ if HUB_CURRENT ~= 'roguecopy' then
                     if a.player then want, maxD, color = on('RQPlayers'), opt('RQPlayersDist', 2000), opt('RQPlayersColor')
                     else want, maxD, color = on('RQMobs'), opt('RQMobsDist', 800), opt('RQMobsColor') end
                     local sp = want and m.Parent and a.hum.Health > 0 and dist <= maxD and cam:WorldToViewportPoint(pos)
-                    local o = draws[m]
                     if sp and sp.Z > 0 then
-                        if not o then o = newDraw(); draws[m] = o end
+                        local o = slot(draws, m)
                         -- sized from the root part: skill effects parented to a character would stretch a real bounding box
-                        local up = Vector3.new(0, math.max(a.root.Size.Y, 2) * 1.6, 0)
-                        local top, bot = cam:WorldToViewportPoint(pos + up), cam:WorldToViewportPoint(pos - up)
-                        local h = math.max(math.abs(bot.Y - top.Y), 8)
-                        local w = h * 0.6
-                        local x, y = sp.X - w / 2, math.min(top.Y, bot.Y)
-                        o.back.Visible, o.box.Visible, o.box.Color = boxes, boxes, color
-                        o.box.Position, o.box.Size = Vector2.new(x, y), Vector2.new(w, h)
-                        o.back.Position, o.back.Size = o.box.Position, o.box.Size
-                        -- bar left of the box, draining from the top, green to red
-                        local frac = math.clamp(a.hum.Health / math.max(a.hum.MaxHealth, 1), 0, 1)
-                        o.hpBack.Visible, o.hp.Visible = bars, bars
-                        o.hpBack.Position, o.hpBack.Size = Vector2.new(x - 8, y - 1), Vector2.new(5, h + 2)
-                        o.hp.Position, o.hp.Size = Vector2.new(x - 7, y + h * (1 - frac)), Vector2.new(3, h * frac)
-                        o.hp.Color = Color3.fromRGB(255, 60, 60):Lerp(Color3.fromRGB(90, 255, 90), frac)
-                        o.name.Visible, o.name.Text, o.name.Color = names, a.name, color
-                        o.name.Position = Vector2.new(sp.X, y - 16)
-                        o.dist.Visible, o.dist.Text = distance, ('%d studs'):format(math.floor(dist))
-                        o.dist.Position = Vector2.new(sp.X, y + h + 2)
-                    elseif o then
-                        hide(o)
+                        local s = math.max(a.root.Size.Y, 2) / 2
+                        local top, bot = cam:WorldToViewportPoint(pos + Vector3.new(0, 2.6 * s, 0)), cam:WorldToViewportPoint(pos - Vector3.new(0, 3 * s, 0))
+                        local side = cam:WorldToViewportPoint(pos + cam.CFrame.RightVector * (1.54 * s))
+                        local width = math.abs(side.X - sp.X) * 2
+                        local size = math.max(math.abs(bot.Y - top.Y), width / 0.55) -- looking straight down squashes the height, not this
+                        local w = math.max(round(width), 6)
+                        local h = math.max(round(math.abs(bot.Y - top.Y)), w, 10)
+                        local cx, cy = (top.X + bot.X) / 2, (top.Y + bot.Y) / 2
+                        local x, y = round(cx - w / 2), round(cy - h / 2)
+                        cx = x + math.floor(w / 2)
+                        local f = fade(dist, maxD)
+                        local ink = math.max(f, 0.7)
+                        local nameColor = a.boss and BOSS or boxes and SOFT or color
+                        glide(o, math.clamp(a.hum.Health / math.max(a.hum.MaxHealth, 1), 0, 1), now)
+                        local p = posture and postureOf(m, a) or 0
+                        local below = 3 -- where the next thing under the box goes
+                        if size < 12 then -- a speck: a dot says more than a squashed box
+                            y, h = round(cy) - 3, 6
+                            if boxes then
+                                rect(o, 'dotBack', 1, cx - 3, y, 6, 6, BLACK, 0.6 * f)
+                                rect(o, 'dot', 3, cx - 2, y + 1, 4, 4, color, f)
+                            end
+                            if bars and o.hp < 1 then underBar(o, cx, y + h + 3, 24, f) end
+                        else
+                            if boxes then box(o, boxStyle, x, y, w, h, color, f) end
+                            if bars and barStyle == 'Under' then
+                                underBar(o, cx, y + h + 3, math.max(w, 20), f)
+                                below = 9
+                            elseif bars then sideBar(o, x, y, h, f, barStyle == 'Segmented') end
+                            if p > 0 and barStyle == 'Under' then
+                                local wide = math.max(w, 20)
+                                postureBar(o, true, round(cx - wide / 2), y + h + below - (bars and 1 or 0), wide, 0, p, f)
+                                below = below + 5
+                            elseif p > 0 then postureBar(o, false, x, y, w, h, p, f) end
+                        end
+                        if size < 24 then -- one line when small
+                            local line = (names and a.name or '') .. (names and distance and '  ' or '') .. (distance and studs(dist) or '')
+                            if line ~= '' then text(o, 'name', cx, y - 16, 12, line, nameColor, ink) end
+                        else
+                            if names then text(o, 'name', cx, y - 17, 13, a.name, nameColor, ink) end
+                            if distance then text(o, 'dist', cx, y + h + below, 12, studs(dist), GREY, ink) end
+                        end
+                        finish(o)
+                    elseif draws[m] then
+                        finish(draws[m])
                     end
                 end
                 for key, e in pairs(places) do
                     local id = e.id
                     local pos, dist = e.pos, nil
                     if e.boxes then pos, dist = areaSpot(e, me) else dist = (pos - me).Magnitude end
-                    local sp = on(id) and not (e.inst and not e.inst.Parent) and dist <= opt(id .. 'Dist', 3000) and cam:WorldToViewportPoint(pos)
-                    local o = placeDraws[key]
+                    local maxD = opt(id .. 'Dist', 3000)
+                    local sp = on(id) and not (e.inst and not e.inst.Parent) and dist <= maxD and cam:WorldToViewportPoint(pos)
                     if sp and sp.Z > 0 then
-                        if not o then o = { label = text(14) }; placeDraws[key] = o end
-                        o.label.Visible, o.label.Color = true, e.color or opt(id .. 'Color')
-                        o.label.Text = e.name .. '\n' .. (dist < 1 and 'you are here' or ('%d studs'):format(math.floor(dist)))
-                        o.label.Position = Vector2.new(sp.X, sp.Y)
-                    elseif o then
-                        hide(o)
+                        local o = slot(placeDraws, key)
+                        local x, y, color = round(sp.X), round(sp.Y), e.color or opt(id .. 'Color')
+                        local f = fade(dist, maxD) * (e.visited and 0.6 or 1)
+                        local line = e.name .. '  ' .. (dist < 1 and 'here' or studs(dist))
+                        if e.boxes then
+                            text(o, 'label', x, y - 7, 14, line, color, math.max(f, 0.7)) -- no marker: this is only the middle of the area
+                        else
+                            if id == 'RQShrines' then
+                                diamond(o, 'markBack', 1, x, y, 5, BLACK, 0.6 * f)
+                                diamond(o, 'mark', 3, x, y, 4, color, f)
+                            else
+                                rect(o, 'markBack', 1, x - 3, y - 3, 6, 6, BLACK, 0.6 * f)
+                                rect(o, 'mark', 3, x - 2, y - 2, 4, 4, color, f)
+                            end
+                            text(o, 'label', x, y + 5, 12, line, color, math.max(f, e.visited and 0.5 or 0.7))
+                        end
+                        finish(o)
+                    elseif placeDraws[key] then
+                        finish(placeDraws[key])
                     end
                 end
             end

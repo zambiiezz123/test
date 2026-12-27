@@ -9525,7 +9525,7 @@ if HUB_CURRENT ~= 'roguecopy' then
                     ['114419746195464'] = 'Jade Prayer Beads', ['140517181682509'] = 'Lacquered Inro', ['74863066675229'] = 'Little Fox Mask',
                     ['10695030336 24,146,96'] = 'Malachite', ['88464966178367'] = 'Plum Blossom Brooch', ['10695030336 224,34,62'] = 'Ruby',
                     ['10695030336 46,96,232'] = 'Sapphire', ['135869265266118'] = 'Scorpion Stinger', ['87650703751653 tint 255,255,255'] = 'Silver Ore',
-                    ['87650703751653 tint 150,172,196'] = 'Steel Ore', ['99801831838407'] = 'Uncommon Present',
+                    ['87650703751653 tint 150,172,196'] = 'Steel Ore', ['93093239968718'] = 'Stoneshroom', ['99801831838407'] = 'Uncommon Present',
                     ['72602156158504 118,116,101'] = 'Uncommon Runic Stone',
                 },
                 Rare = {
@@ -9687,7 +9687,7 @@ if HUB_CURRENT ~= 'roguecopy' then
                 hubIgnore[#hubIgnore + 1] = prefix .. 'Search' -- never saved in configs
             end
             -- Real items nobody has given us a model of yet; learn() can still name them.
-            local NO_MODEL = { Uncommon = { 'Stoneshroom' }, Rare = { 'Dragons Bloom', 'Rotflower' },
+            local NO_MODEL = { Rare = { 'Dragons Bloom', 'Rotflower' },
                 Legendary = { 'Corrupted Relic', 'Deathless Bloom', "Dragon's Key", 'Sacred Tear', 'Soul Core', "Uriel's Tear" } }
             local groups = {}
             for _, rarity in ipairs({ 'Common', 'Uncommon', 'Rare', 'Legendary', 'Mythic', 'Other' }) do

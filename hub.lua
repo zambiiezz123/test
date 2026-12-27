@@ -86,6 +86,10 @@ do
         -- RVLS (RIVALS, first-person shooter): GameId 6035872082 is the UNIVERSE,
         -- 17625359962 the main place.
         { key = 'rvls',             ids = { 6035872082, 17625359962 } },
+        -- Requiem: place ids from ReplicatedStorage.Dictionaries.Places (Menu, World,
+        -- Memory, Conquest, Dungeon, Spirit, Rite). Add its GameId (universe) once known.
+        { key = 'requiem',          ids = { 90434073119702, 105979395375371, 104967921862059, 120591094072950,
+            107191582938732, 118832594499817, 126280973139833 } },
     }
     local pid, uid = game.PlaceId, game.GameId
     local how = 'id'
@@ -121,6 +125,8 @@ do
             { key = 'slayers', test = function() return has(RS, 'CAM', 'Global') and (has(RS, 'Player_Service') or has(RS, 'RemotePlus')) end },
             -- turn-based combat remotes
             { key = 'forgottenstories', test = function() return has(RS, 'Remotes', 'ActionClient') and has(RS, 'Remotes', 'QteResult') end },
+            -- Requiem: its own Framework module + systems no other game here ships
+            { key = 'requiem', test = function() return has(RS, 'Framework') and has(RS, 'Libraries', 'MovementService') and has(RS, 'Dictionaries', 'Canto') end },
             -- Rogue Lineage: Requests remotes + its area markers / fake leaderstats
             { key = 'roguecopy', test = function()
                 return has(RS, 'Requests') and (has(workspace, 'AreaMarkers')
@@ -158,6 +164,7 @@ if HUB_CURRENT ~= 'roguecopy' then
             or (HUB_CURRENT == 'slayers') and 'Reverie - Slayers'
             or (HUB_CURRENT == 'practicalbb') and 'Reverie - PracticalBB'
             or (HUB_CURRENT == 'rvls') and 'Reverie - RVLS'
+            or (HUB_CURRENT == 'requiem') and 'Reverie - Requiem'
             or 'Reverie - Universal',
         Center = true, AutoShow = true, TabPadding = 8, MenuFadeTime = 0.2,
     })
@@ -173,7 +180,7 @@ if HUB_CURRENT ~= 'roguecopy' then
         if not okRef or type(ref) ~= 'string' or #ref ~= 40 then ref = 'main' end
         return game:HttpGet('https://raw.githubusercontent.com/' .. HUB_REPO .. '/' .. ref .. '/' .. path)
     end
-    local function buildMiscTab(Tab, gameName, placeName)
+    local function buildMiscTab(Tab, gameName, placeName, noTools)
         local GameBox = Tab:AddLeftGroupbox(gameName)
         GameBox:AddLabel(('Place: %s (%d)\nUniverse: %d\nServer: %s'):format(placeName or 'unknown', game.PlaceId, game.GameId,
             (game.JobId ~= '' and game.JobId:sub(1, 8) .. '...') or 'none'), true)
@@ -189,6 +196,7 @@ if HUB_CURRENT ~= 'roguecopy' then
                 copy('ids', ('PlaceId %d | GameId %d | JobId %s'):format(game.PlaceId, game.GameId, game.JobId))
             end })
 
+        if noTools then return end
         local ToolBox = Tab:AddRightGroupbox('Tools')
         ToolBox:AddLabel('Remote spy: logs every remote the game sends and receives, in its own window. Right Shift shows / hides it.', true)
         ToolBox:AddButton({ Text = 'Open remote spy', Func = function()
@@ -9446,6 +9454,152 @@ if HUB_CURRENT ~= 'roguecopy' then
         htrack({ Disconnect = function()
             for p, o in pairs(esp) do removeEsp(o); esp[p] = nil end
         end })
+    elseif HUB_CURRENT == 'requiem' then
+        -- ===== REQUIEM (combat RPG) - SAFE MODE ============================
+        -- Bare player / mob ESP and health bars, nothing else (user's choice).
+        -- It only reads the world and draws with the Drawing API: no movement, no
+        -- lighting changes, no instances created, no hooks, no remotes. Keep it so:
+        -- the server puts players back ("anticheat" admin command) and has a fly
+        -- check with marks and bans ("antiair").
+        -- From the decompiled client: everything that fights is in
+        -- workspace.World.Live (mobs carry MobType, bosses Boss=true). The map
+        -- streams, so only what is loaded near you can show.
+        (function()
+            local Players     = game:GetService('Players')
+            local LocalPlayer = Players.LocalPlayer
+            local PLACES = { [90434073119702] = 'Menu', [105979395375371] = 'World', [104967921862059] = 'Memory',
+                [120591094072950] = 'Conquest', [107191582938732] = 'Dungeon', [118832594499817] = 'Spirit', [126280973139833] = 'Rite' }
+
+            local Tabs = { Esp = Window:AddTab('ESP'), Misc = Window:AddTab('Misc') }
+            local function on(id) local t = Toggles[id]; return t and t.Value or false end
+            local function opt(id, d) local o = Options[id]; local v = o and o.Value; if v == nil then return d end; return v end
+
+            local EBox = Tabs.Esp:AddLeftGroupbox('ESP')
+            EBox:AddToggle('RQPlayers', { Text = 'Players', Default = false })
+                :AddColorPicker('RQPlayersColor', { Default = Color3.fromRGB(137, 207, 240), Title = 'Player color' })
+                :AddKeyPicker('RQPlayersKey', { Default = 'None', SyncToggleState = true, Mode = 'Toggle', Text = 'Player ESP' })
+            EBox:AddToggle('RQMobs', { Text = 'Mobs', Default = false })
+                :AddColorPicker('RQMobsColor', { Default = Color3.fromRGB(240, 128, 110), Title = 'Mob color' })
+                :AddKeyPicker('RQMobsKey', { Default = 'None', SyncToggleState = true, Mode = 'Toggle', Text = 'Mob ESP' })
+            EBox:AddSlider('RQPlayersDist', { Text = 'Player distance', Default = 2000, Min = 50, Max = 10000, Rounding = 0, Suffix = ' studs' })
+            EBox:AddSlider('RQMobsDist', { Text = 'Mob distance', Default = 800, Min = 50, Max = 5000, Rounding = 0, Suffix = ' studs' })
+            local SBox = Tabs.Esp:AddRightGroupbox('Show')
+            SBox:AddToggle('RQHealthBars', { Text = 'Health bars', Default = true })
+            SBox:AddToggle('RQBoxes', { Text = 'Boxes', Default = true })
+            SBox:AddToggle('RQNames', { Text = 'Names', Default = true })
+            SBox:AddToggle('RQDistance', { Text = 'Distance', Default = true })
+
+            buildMiscTab(Tabs.Misc, 'Requiem', PLACES[game.PlaceId], true) -- ids only: the remote spy hooks functions
+
+            if not Drawing then
+                SBox:AddLabel('Your executor has no Drawing API, so ESP cannot draw.', true)
+                return
+            end
+
+            -- ===== Who is around (4 times a second) ========================
+            local actors = {} -- [model] = { hum, root, name, player }
+            local function add(found, model, name, player)
+                local hum = model:FindFirstChildOfClass('Humanoid')
+                local root = model:FindFirstChild('HumanoidRootPart') or model.PrimaryPart
+                if hum and root then found[model] = { hum = hum, root = root, name = name, player = player } end
+            end
+            local function scan()
+                local found, isPlayer = {}, {}
+                for _, p in ipairs(Players:GetPlayers()) do
+                    local char = p.Character
+                    if char then
+                        isPlayer[char] = true
+                        if p ~= LocalPlayer and on('RQPlayers') then add(found, char, p.DisplayName or p.Name, p) end
+                    end
+                end
+                local world = on('RQMobs') and workspace:FindFirstChild('World')
+                local live = world and world:FindFirstChild('Live')
+                for _, m in ipairs(live and live:GetChildren() or {}) do
+                    if m:IsA('Model') and not isPlayer[m] then
+                        local name = tostring(m:GetAttribute('DisplayName') or m:GetAttribute('MobType') or m.Name)
+                        add(found, m, (m:GetAttribute('Boss') == true and '[Boss] ' or '') .. name)
+                    end
+                end
+                actors = found
+            end
+            local acc = 1
+            htrack(RunService.Heartbeat:Connect(function(dt)
+                acc = acc + dt
+                if acc >= 0.25 then acc = 0; scan() end
+            end))
+
+            -- ===== Drawing =================================================
+            local BLACK, WHITE = Color3.new(0, 0, 0), Color3.new(1, 1, 1)
+            local function square(filled, thickness, color)
+                local d = Drawing.new('Square')
+                d.Visible, d.Filled, d.Thickness, d.Color = false, filled, thickness, color
+                return d
+            end
+            local function text(size)
+                local d = Drawing.new('Text')
+                d.Visible, d.Size, d.Center, d.Outline, d.Color = false, size, true, true, WHITE
+                return d
+            end
+            local function newDraw()
+                local o = { back = square(false, 3, BLACK), box = square(false, 1, WHITE), hpBack = square(true, 1, BLACK), hp = square(true, 1, WHITE),
+                    name = text(13), dist = text(12) }
+                pcall(function() o.box.ZIndex, o.hp.ZIndex = 2, 2 end) -- above their black backing
+                return o
+            end
+            local function hide(o) for _, d in pairs(o) do d.Visible = false end end
+            local draws = {}
+            local function prune(live)
+                for m, o in pairs(draws) do
+                    if not live[m] then
+                        for _, d in pairs(o) do pcall(function() d:Remove() end) end
+                        draws[m] = nil
+                    end
+                end
+            end
+
+            htrack(RunService.RenderStepped:Connect(function()
+                local cam = workspace.CurrentCamera
+                if not cam then return end
+                prune(actors)
+                local mine = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild('HumanoidRootPart')
+                local me = mine and mine.Position or cam.CFrame.Position
+                local bars, boxes, names, distance = on('RQHealthBars'), on('RQBoxes'), on('RQNames'), on('RQDistance')
+                for m, a in pairs(actors) do
+                    local pos = a.root.Position
+                    local dist = (pos - me).Magnitude
+                    local want, maxD, color
+                    if a.player then want, maxD, color = on('RQPlayers'), opt('RQPlayersDist', 2000), opt('RQPlayersColor')
+                    else want, maxD, color = on('RQMobs'), opt('RQMobsDist', 800), opt('RQMobsColor') end
+                    local sp = want and m.Parent and a.hum.Health > 0 and dist <= maxD and cam:WorldToViewportPoint(pos)
+                    local o = draws[m]
+                    if sp and sp.Z > 0 then
+                        if not o then o = newDraw(); draws[m] = o end
+                        -- sized from the root part: skill effects parented to a character would stretch a real bounding box
+                        local up = Vector3.new(0, math.max(a.root.Size.Y, 2) * 1.6, 0)
+                        local top, bot = cam:WorldToViewportPoint(pos + up), cam:WorldToViewportPoint(pos - up)
+                        local h = math.max(math.abs(bot.Y - top.Y), 8)
+                        local w = h * 0.6
+                        local x, y = sp.X - w / 2, math.min(top.Y, bot.Y)
+                        o.back.Visible, o.box.Visible, o.box.Color = boxes, boxes, color
+                        o.box.Position, o.box.Size = Vector2.new(x, y), Vector2.new(w, h)
+                        o.back.Position, o.back.Size = o.box.Position, o.box.Size
+                        -- bar left of the box, draining from the top, green to red
+                        local frac = math.clamp(a.hum.Health / math.max(a.hum.MaxHealth, 1), 0, 1)
+                        o.hpBack.Visible, o.hp.Visible = bars, bars
+                        o.hpBack.Position, o.hpBack.Size = Vector2.new(x - 8, y - 1), Vector2.new(5, h + 2)
+                        o.hp.Position, o.hp.Size = Vector2.new(x - 7, y + h * (1 - frac)), Vector2.new(3, h * frac)
+                        o.hp.Color = Color3.fromRGB(255, 60, 60):Lerp(Color3.fromRGB(90, 255, 90), frac)
+                        o.name.Visible, o.name.Text, o.name.Color = names, a.name, color
+                        o.name.Position = Vector2.new(sp.X, y - 16)
+                        o.dist.Visible, o.dist.Text = distance, ('%d studs'):format(math.floor(dist))
+                        o.dist.Position = Vector2.new(sp.X, y + h + 2)
+                    elseif o then
+                        hide(o)
+                    end
+                end
+            end))
+            htrack({ Disconnect = function() prune({}) end })
+        end)()
     else
         -- ===== UNIVERSAL HUB: any experience NOT registered above ========
         -- Game-agnostic basics that work on plain Roblox physics: Fly (with

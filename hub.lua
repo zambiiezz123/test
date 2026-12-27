@@ -9459,7 +9459,8 @@ if HUB_CURRENT ~= 'roguecopy' then
         -- ===== REQUIEM (combat RPG) - SAFE MODE ============================
         -- Player / mob ESP, health bars, and area / shrine / trinket labels (user's choice).
         -- It only reads the world and draws with the Drawing API: no movement, no
-        -- lighting changes, no hooks, no remotes. Keep it so:
+        -- lighting changes, no hooks, no remotes. The one thing that acts for you is auto parry
+        -- (off by default), which presses the game's own block action. Keep it so:
         -- the server puts players back ("anticheat" admin command) and has a fly
         -- check with marks and bans ("antiair").
         -- From the decompiled client: everything that fights is in
@@ -9473,7 +9474,7 @@ if HUB_CURRENT ~= 'roguecopy' then
             local PLACES = { [90434073119702] = 'Menu', [105979395375371] = 'World', [104967921862059] = 'Memory',
                 [120591094072950] = 'Conquest', [107191582938732] = 'Dungeon', [118832594499817] = 'Spirit', [126280973139833] = 'Rite' }
 
-            local Tabs = { Esp = Window:AddTab('ESP'), Trinkets = Window:AddTab('Trinkets'), Mobs = Window:AddTab('Mobs'), Misc = Window:AddTab('Misc') }
+            local Tabs = { Esp = Window:AddTab('ESP'), Trinkets = Window:AddTab('Trinkets'), Mobs = Window:AddTab('Mobs'), Combat = Window:AddTab('Combat'), Misc = Window:AddTab('Misc') }
             local function on(id) local t = Toggles[id]; return t and t.Value or false end
             local function opt(id, d) local o = Options[id]; local v = o and o.Value; if v == nil then return d end; return v end
 
@@ -9638,21 +9639,52 @@ if HUB_CURRENT ~= 'roguecopy' then
 
             -- ===== Checkboxes: one for every trinket and mob ===============
             local function tickBoxes(tab, prefix, groups)
-                local all = {}
+                local all, sections = {}, {}
+                -- The menu rows something adds to a box, so the search can hide them.
+                local function rowsOf(box, add)
+                    local before, rows = {}, {}
+                    for _, c in ipairs(box.Container:GetChildren()) do before[c] = true end
+                    add()
+                    for _, c in ipairs(box.Container:GetChildren()) do if not before[c] then rows[#rows + 1] = c end end
+                    return rows
+                end
                 local function setAll(ids, value) for _, id in ipairs(ids) do Toggles[id]:SetValue(value) end end
                 local Top = tab:AddLeftGroupbox('Choose what to show')
+                Top:AddInput(prefix .. 'Search', { Text = 'Search', Default = '', Finished = false, Placeholder = 'type a name' })
+                local Found = Top:AddLabel('')
                 for i, g in ipairs(groups) do
                     local box, ids = i % 2 == 1 and tab:AddRightGroupbox(g.title) or tab:AddLeftGroupbox(g.title), {}
-                    box:AddButton({ Text = 'All ' .. g.title:lower(), Func = function() setAll(ids, true) end })
-                        :AddButton({ Text = 'No ' .. g.title:lower(), Func = function() setAll(ids, false) end })
+                    local section = { box = box, items = {} }
+                    sections[#sections + 1] = section
+                    section.head = rowsOf(box, function()
+                        box:AddButton({ Text = 'All ' .. g.title:lower(), Func = function() setAll(ids, true) end })
+                            :AddButton({ Text = 'No ' .. g.title:lower(), Func = function() setAll(ids, false) end })
+                    end)
                     for _, item in ipairs(g) do
                         local id = prefix .. item[1]:gsub('%W', '')
                         ids[#ids + 1], all[#all + 1] = id, id
-                        box:AddToggle(id, { Text = item[2] or item[1], Default = true, Tooltip = item[3] })
+                        section.items[#section.items + 1] = { name = (item[1] .. ' ' .. (item[2] or '')):lower(),
+                            rows = rowsOf(box, function() box:AddToggle(id, { Text = item[2] or item[1], Default = true, Tooltip = item[3] }) end) }
                     end
                 end
                 Top:AddButton({ Text = 'Tick all ' .. tab.what, Func = function() setAll(all, true) end })
                     :AddButton({ Text = 'Untick all ' .. tab.what, Func = function() setAll(all, false) end })
+                -- Only hides rows. What is ticked stays ticked.
+                Options[prefix .. 'Search']:OnChanged(function()
+                    local q, shown = tostring(opt(prefix .. 'Search', '')):lower():gsub('^%s+', ''):gsub('%s+$', ''), 0
+                    for _, section in ipairs(sections) do
+                        local any = false
+                        for _, item in ipairs(section.items) do
+                            local hit = item.name:find(q, 1, true) ~= nil
+                            for _, row in ipairs(item.rows) do row.Visible = hit end
+                            if hit then any = true; shown = shown + 1 end
+                        end
+                        for _, row in ipairs(section.head) do row.Visible = any end
+                        section.box:Resize()
+                    end
+                    Found:SetText(q == '' and ('%d %s'):format(#all, tab.what) or ('%d of %d %s'):format(shown, #all, tab.what))
+                end)
+                hubIgnore[#hubIgnore + 1] = prefix .. 'Search' -- never saved in configs
             end
             -- Real items nobody has given us a model of yet; learn() can still name them.
             local NO_MODEL = { Uncommon = { 'Stoneshroom' }, Rare = { 'Dragons Bloom', 'Rotflower' },
@@ -9722,6 +9754,261 @@ if HUB_CURRENT ~= 'roguecopy' then
                 Tooltip = 'Fills up as their guard wears down; full means broken. Mobs and bosses only: the game never tells you another player\'s posture.' })
             SBox:AddToggle('RQNames', { Text = 'Names', Default = true })
             SBox:AddToggle('RQDistance', { Text = 'Distance', Default = true })
+
+            -- ===== Auto parry ==============================================
+            -- When a hit lands can be read from the attacker's own animation: the game's swings
+            -- have a keyframe or marker called Hit (Hit1, Hit2... when there are more). Right
+            -- before it we press the game's own block action, so the game sends its normal block
+            -- message, the same as with the key. The server alone decides what was a parry.
+            do
+                local Box = Tabs.Combat:AddLeftGroupbox('Auto parry')
+                Box:AddToggle('RQParry', { Text = 'Auto parry', Default = false, Tooltip = 'Presses block for you right before a hit lands. Does nothing while you hold block yourself.' })
+                    :AddKeyPicker('RQParryKey', { Default = 'None', SyncToggleState = true, Mode = 'Toggle', Text = 'Auto parry' })
+                Box:AddToggle('RQParryMobs', { Text = 'Mobs and bosses', Default = true })
+                Box:AddToggle('RQParryPlayers', { Text = 'Players', Default = false, Tooltip = 'Riskier: people notice, record and report it. Your squad is left out.' })
+                Box:AddToggle('RQParryFront', { Text = 'Only attacks from the front', Default = true })
+                Box:AddSlider('RQParryReach', { Text = 'Reach', Default = 12, Min = 4, Max = 40, Rounding = 0, Suffix = ' studs', Tooltip = 'How close an attacker has to be. Big mobs reach further by themselves.' })
+                Box:AddSlider('RQParryEarly', { Text = 'Press early', Default = 80, Min = 0, Max = 250, Rounding = 0, Suffix = ' ms', Tooltip = 'On top of your ping. Raise it if the hit lands first, lower it if you parry too soon.' })
+                Box:AddSlider('RQParryChance', { Text = 'Parry chance', Default = 100, Min = 10, Max = 100, Rounding = 0, Suffix = '%' })
+                local Side = Tabs.Combat:AddRightGroupbox('How it went')
+                local Last, Count = Side:AddLabel('Nothing yet', true), Side:AddLabel('Parried 0 of 0')
+
+                local NAMES = { 'Hit', 'Hit1', 'Hit2', 'Hit3', 'Hit4', 'Hit5', 'Hit6' }
+                local HITS = {} -- [animation id] = { how, times = { seconds into the animation }, who, length }
+                -- Heavy attacks: the game's own numbers (Dictionaries.CriticalConfig), R6 and R15 animations.
+                for id, at in pairs({ ['81245874952280'] = 0.8, ['72617477186852'] = 0.8, ['129322867576907'] = 0.6, ['140611101381070'] = 0.6,
+                    ['92944766412243'] = 0.85, ['86666295128834'] = 0.85, ['99699159294015'] = 0.85, ['136932238120746'] = 0.85 }) do
+                    HITS[id] = { how = 'game', times = { at } }
+                end
+                local function remember(id, at, how)
+                    local known = HITS[id]
+                    for _, t in ipairs(known.times) do if math.abs(t - at) < 0.08 then return end end
+                    known.how = how
+                    table.insert(known.times, at)
+                end
+                local function hitsOf(id, track)
+                    if not HITS[id] then
+                        HITS[id] = { how = 'unknown', times = {} }
+                        for _, name in ipairs(NAMES) do
+                            local ok, at = pcall(track.GetTimeOfKeyframe, track, name) -- errors when there is none
+                            if ok and type(at) == 'number' then remember(id, at, 'keyframe') end
+                        end
+                    end
+                    return HITS[id]
+                end
+
+                -- ---- pressing block
+                local function blockAction()
+                    local at = RepStorage
+                    for _, name in ipairs({ 'Libraries', 'InputManager', 'Context', 'Base', 'Block' }) do at = at and at:FindFirstChild(name) end
+                    return at, at and at:FindFirstChildOfClass('InputBinding')
+                end
+                local function sendKey(down, key)
+                    return pcall(function() game:GetService('VirtualInputManager'):SendKeyEvent(down, key.KeyCode, false, game) end)
+                end
+                local held -- { at, till, key } while we hold block
+                local function hold(now, till)
+                    local act, key = blockAction()
+                    -- the game switches its inputs off in menus, and a block that is already down is yours
+                    if not act or not act.Enabled or not act.Parent.Enabled or act:GetState() then return false end
+                    local fired = pcall(function() act:Fire(true) end) and act:GetState()
+                    if not fired and (not key or UIS:GetFocusedTextBox() or not sendKey(true, key)) then return false end
+                    held = { at = now, till = till, key = not fired and key or nil }
+                    return true
+                end
+                local function letGo()
+                    local was = held
+                    held = nil
+                    if was.key then return sendKey(false, was.key) end
+                    local act, key = blockAction()
+                    if not act or key and UIS:IsKeyDown(key.KeyCode) then return end -- you took over: letting go of the key ends it
+                    pcall(function() act:Fire(false) end)
+                end
+
+                -- ---- who can hit us (4 times a second)
+                local near = {} -- [model] = { model, root, animator, name }
+                local function scanNear()
+                    local found, who = {}, {}
+                    local char = LocalPlayer.Character
+                    local me = on('RQParry') and char and char:FindFirstChild('HumanoidRootPart')
+                    if me then
+                        local world = workspace:FindFirstChild('World')
+                        local live = world and world:FindFirstChild('Live')
+                        for _, m in ipairs(live and live:GetChildren() or {}) do who[m] = on('RQParryMobs') and 'mob' or nil end
+                        for _, p in ipairs(Players:GetPlayers()) do
+                            local squad = p:GetAttribute('Squad')
+                            local friend = p == LocalPlayer or squad ~= nil and squad == LocalPlayer:GetAttribute('Squad')
+                            if p.Character then who[p.Character] = on('RQParryPlayers') and not friend and 'player' or nil end
+                        end
+                    end
+                    for m, what in pairs(who) do
+                        local hum = m:IsA('Model') and m:FindFirstChildOfClass('Humanoid')
+                        local root = hum and (m:FindFirstChild('HumanoidRootPart') or m.PrimaryPart)
+                        local animator = hum and hum:FindFirstChildOfClass('Animator')
+                        if root and animator and hum.Health > 0 and (root.Position - me.Position).Magnitude < 120 and m:GetAttribute('ConjureOwner') ~= LocalPlayer.Name then
+                            found[m] = { model = m, root = root, animator = animator, -- no player names: this ends up in the log
+                                name = what == 'player' and 'Player' or tostring(m:GetAttribute('DisplayName') or m:GetAttribute('MobType') or 'Mob') }
+                        end
+                    end
+                    near = found
+                end
+                local function flat(v)
+                    v = Vector3.new(v.X, 0, v.Z)
+                    return v.Magnitude > 0.01 and v.Unit or nil
+                end
+                -- Will this attack reach us, in so many seconds?
+                local function coming(t, me, left)
+                    local away = me.Position - t.root.Position
+                    local far, dir = away.Magnitude, flat(away)
+                    local size = math.clamp(t.root.Size.Y / 2, 1, 4)
+                    if dir then
+                        local closing = (t.root.AssemblyLinearVelocity - me.AssemblyLinearVelocity):Dot(dir)
+                        far = far - math.max(closing, 0) * left
+                        if far > 4 * size and t.root.CFrame.LookVector:Dot(dir) < 0.5 then return false end -- the game's own idea of aimed at you
+                        if on('RQParryFront') and me.CFrame.LookVector:Dot(dir) > 0 then return false end
+                    end
+                    if far > opt('RQParryReach', 12) * size then return false end
+                    local kind = t.model:GetAttribute('AttackKind') -- the sign bosses show: Block, Parry, Dodge or Jump
+                    return kind ~= 'Dodge' and kind ~= 'Jump'
+                end
+                local function busy(char) -- the game takes no parry from you then
+                    for _, k in ipairs({ 'SwingStart', 'ActiveSkill', 'Knocked', 'Ragdolled', 'Carried' }) do
+                        if char:GetAttribute(k) then return true end
+                    end
+                    return false
+                end
+                local function ping() -- there and back, in seconds
+                    local ok, ms = pcall(function() return game:GetService('Stats').Network.ServerStatsItem['Data Ping']:GetValue() end)
+                    if not ok or type(ms) ~= 'number' or ms <= 0 then ok, ms = pcall(function() return LocalPlayer:GetNetworkPing() * 1000 end) end
+                    return math.clamp(ok and tonumber(ms) or 100, 0, 400) / 1000
+                end
+
+                -- ---- every frame
+                local playing, tries, log, frames, good, total = {}, {}, {}, 0, 0, 0 -- playing[track] = { id, who, at, seen, done, conns }
+                local function press(st, hit, left, now, rtt, char)
+                    local till = now + math.max(left + 0.06, 0.1)
+                    if held and now - held.at < 0.15 then -- one parry covers both
+                        held.till = math.max(held.till, till)
+                        return true
+                    end
+                    if held then letGo(); return false end -- let go of the last one first, this one goes out next frame
+                    if busy(char) or not hold(now, till) then return false end
+                    tries[#tries + 1] = { hitAt = now + left, name = st.who.name, line = ('%s %s at %.2f, pressed %d ms before, ping %d, sign %s'):format(
+                        st.who.name, st.id, hit, left * 1000, rtt * 1000, tostring(st.who.model:GetAttribute('AttackKind'))) }
+                    return true
+                end
+                local function follow(t, track, me, char, now, rtt)
+                    local id = tostring(track.Animation and track.Animation.AnimationId):match('%d+$') or '?'
+                    local known, st = hitsOf(id, track), playing[track]
+                    if not st then
+                        st = { id = id, who = t, at = 0, done = {}, conns = {} }
+                        playing[track] = st
+                        known.who, known.length, known.looped = t.name, track.Length, track.Looped -- idling and walking loop
+                        -- No keyframe with that name: a marker says when it passes, so the next one is known.
+                        for _, name in ipairs(known.how ~= 'keyframe' and known.how ~= 'game' and NAMES or {}) do
+                            st.conns[#st.conns + 1] = track:GetMarkerReachedSignal(name):Connect(function() remember(id, track.TimePosition, 'marker') end)
+                        end
+                    end
+                    local pos, speed = track.TimePosition, track.Speed
+                    if pos < st.at - 0.05 then st.done = {} end -- the same swing again
+                    st.at, st.seen = pos, frames
+                    for _, hit in ipairs(known.times) do
+                        local left = speed > 0.01 and (hit - pos) / speed or math.huge
+                        if left > 0 and left <= rtt + opt('RQParryEarly', 80) / 1000 and not st.done[hit] and coming(t, me, left) then
+                            if st.done[hit] == nil then st.done[hit] = math.random(100) > opt('RQParryChance', 100) end -- true = let it through
+                            if not st.done[hit] then st.done[hit] = press(st, hit, left, now, rtt, char) end
+                        end
+                    end
+                end
+                -- Hurt by an attack we have no time for: note how far into its animation it was.
+                -- The same moment twice is a hit. Damage over time does not line up like that.
+                local maybe = {}
+                local function learnHit(me)
+                    local id, at
+                    for _, st in pairs(playing) do
+                        if coming(st.who, me, 0) then
+                            local known = HITS[st.id]
+                            for _, hit in ipairs(known.times) do if math.abs(hit - st.at) < 0.15 then return end end -- it was this one
+                            if not known.looped and (known.how == 'unknown' or known.how == 'learned') then
+                                if id then return end -- could be either
+                                id, at = st.id, st.at
+                            end
+                        end
+                    end
+                    if not id then return end
+                    maybe[id] = maybe[id] or {}
+                    for _, was in ipairs(maybe[id]) do if math.abs(was - at) < 0.07 then return remember(id, (was + at) / 2, 'learned') end end
+                    table.insert(maybe[id], at)
+                end
+
+                local health, stamp, tier, parriedAt, hurtAt = nil, nil, nil, -1, -1
+                local function stepParry()
+                    local now = os.clock()
+                    frames = frames + 1
+                    if held and now >= held.till then letGo() end
+                    local char = LocalPlayer.Character
+                    local me, hum = char and char:FindFirstChild('HumanoidRootPart'), char and char:FindFirstChildOfClass('Humanoid')
+                    if on('RQParry') and me and hum and hum.Health > 0 then
+                        local rtt = ping()
+                        for _, t in pairs(near) do
+                            for _, track in ipairs(t.animator:GetPlayingAnimationTracks()) do
+                                if track.IsPlaying and track.Length > 0 then follow(t, track, me, char, now, rtt) end -- 0 = still loading
+                            end
+                        end
+                        -- What the server made of it: your own parry feedback, and your health.
+                        local gui = LocalPlayer:FindFirstChildOfClass('PlayerGui')
+                        local own = gui and gui:FindFirstChild('Owned')
+                        local new = own and own:GetAttribute('ParryFeedbackStamp')
+                        if new ~= stamp then stamp, tier, parriedAt = new, own and own:GetAttribute('ParryTier'), now end
+                        if health and hum.Health < health - 0.5 then hurtAt = now; learnHit(me) end
+                    end
+                    health = hum and hum.Health
+                    for track, st in pairs(playing) do
+                        if st.seen ~= frames then
+                            for _, c in ipairs(st.conns) do c:Disconnect() end
+                            playing[track] = nil
+                        end
+                    end
+                    while tries[1] and now >= tries[1].hitAt + 0.4 do
+                        local t = table.remove(tries, 1)
+                        local result = 'no parry'
+                        if parriedAt >= t.hitAt - 0.15 then result = tier == 'Bad' and 'bad parry' or tier and ('parried (%s)'):format(tostring(tier)) or 'parried'
+                        elseif hurtAt >= t.hitAt - 0.15 then result = 'got hit' end
+                        good, total = good + (result:find('^parried') and 1 or 0), total + 1
+                        log[#log + 1] = t.line .. ': ' .. result
+                        if #log > 60 then table.remove(log, 1) end
+                        Last:SetText(t.name .. ': ' .. result)
+                        Count:SetText(('Parried %d of %d'):format(good, total))
+                    end
+                end
+                Side:AddButton({ Text = 'Copy parry log', Tooltip = 'The last tries and every attack seen so far. Send it along when the timing is off.', Func = function()
+                    local lines, seen = { ('ping %d, press early %d, reach %d, parried %d of %d'):format(ping() * 1000, opt('RQParryEarly', 80), opt('RQParryReach', 12), good, total) }, {}
+                    for _, line in ipairs(log) do lines[#lines + 1] = line end
+                    for id, known in pairs(HITS) do
+                        local at = {}
+                        for _, t in ipairs(known.times) do at[#at + 1] = ('%.2f'):format(t) end
+                        if known.who and not (known.looped and known.how == 'unknown') then seen[#seen + 1] = ('%s %s, %.2f s long, %s %s'):format(known.who, id, known.length, known.how, table.concat(at, ' ')) end
+                    end
+                    table.sort(seen)
+                    lines[#lines + 1] = 'attacks seen:'
+                    for _, line in ipairs(seen) do lines[#lines + 1] = line end
+                    if not setclipboard then return Library:Notify('This executor cannot copy to the clipboard', 4) end
+                    setclipboard(table.concat(lines, '\n'))
+                    Library:Notify(('Copied %d tries and %d animations'):format(#log, #seen), 4)
+                end })
+
+                local since = 1
+                htrack(RunService.Heartbeat:Connect(function(dt)
+                    since = since + dt
+                    if since >= 0.25 then since = 0; scanNear() end
+                    local ok, err = pcall(stepParry)
+                    if not ok then Last:SetText('Error, please report: ' .. tostring(err)) end
+                end))
+                htrack({ Disconnect = function()
+                    if held then letGo() end
+                    for _, st in pairs(playing) do for _, c in ipairs(st.conns) do c:Disconnect() end end
+                end })
+            end
 
             buildMiscTab(Tabs.Misc, 'Requiem', PLACES[game.PlaceId], true) -- ids only: the remote spy hooks functions
 

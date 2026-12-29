@@ -9461,7 +9461,7 @@ if HUB_CURRENT ~= 'roguecopy' then
         -- Player / mob ESP, health bars, and area / shrine / trinket labels (user's choice).
         -- It only reads the world and draws with the Drawing API: no movement, no
         -- lighting changes, no hooks, no remotes. The one thing that acts for you is auto parry
-        -- (off by default), which presses the game's own block action. Keep it so:
+        -- (off by default), which presses the game's own block, dash, slide or jump. Keep it so:
         -- the server puts players back ("anticheat" admin command) and has a fly
         -- check with marks and bans ("antiair").
         -- From the decompiled client: everything that fights is in
@@ -9761,6 +9761,7 @@ if HUB_CURRENT ~= 'roguecopy' then
             -- have a keyframe or marker called Hit (Hit1, Hit2... when there are more). Right
             -- before it we press the game's own block action, so the game sends its normal block
             -- message, the same as with the key. The server alone decides what was a parry.
+            -- What a block can't stop is dodged, again with the game's own dash and slide, or the jump key.
             do
                 local Box = Tabs.Combat:AddLeftGroupbox('Auto parry')
                 Box:AddToggle('RQParry', { Text = 'Auto parry', Default = false, Tooltip = 'Presses block for you right before a hit lands. Does nothing while you hold block yourself.' })
@@ -9769,8 +9770,9 @@ if HUB_CURRENT ~= 'roguecopy' then
                 if Library.SetPref then Library:SetPref('keybinds', true) elseif Library.KeybindFrame then Library.KeybindFrame.Visible = true end
                 Box:AddToggle('RQParryMobs', { Text = 'Mobs and bosses', Default = true })
                 Box:AddToggle('RQParryPlayers', { Text = 'Players', Default = false, Tooltip = 'Riskier: people notice, record and report it. Your squad is left out.' })
-                Box:AddToggle('RQParryFront', { Text = 'Only attacks from the front', Default = true })
-                Box:AddToggle('RQParryM1', { Text = 'Parry before my M1s', Default = true, Tooltip = 'Your clicks do nothing for the moment before a hit lands, because the game takes no parry in the middle of your own swing.' })
+                Box:AddToggle('RQParryDodge', { Text = 'Dodge what a block can\'t stop', Default = true, Tooltip = 'Dashes, slides or jumps when the attack shows that sign, or when blocking it failed twice. This moves you: a dash goes where you walk, or straight ahead when you stand still.' })
+                Box:AddToggle('RQParryFront', { Text = 'Only attacks from the front', Default = true, Tooltip = 'For blocking. A dodge works against attacks from behind too.' })
+                Box:AddToggle('RQParryM1', { Text = 'Parry before my M1s', Default = true, Tooltip = 'Your clicks do nothing for about a third of a second while it parries, or up to a second for a dodge, so they cannot get in the way.' })
                 Box:AddSlider('RQParryReach', { Text = 'Reach', Default = 12, Min = 4, Max = 40, Rounding = 0, Suffix = ' studs', Tooltip = 'How close an attacker has to be. Big mobs reach further by themselves.' })
                 Box:AddSlider('RQParryEarly', { Text = 'Press early', Default = 80, Min = 0, Max = 250, Rounding = 0, Suffix = ' ms', Tooltip = 'On top of your ping. Raise it if the hit lands first, lower it if you parry too soon.' })
                 Box:AddSlider('RQParryVary', { Text = 'Random timing', Default = 40, Min = 0, Max = 60, Rounding = 0, Suffix = ' ms', Tooltip = 'Presses up to this much later each time, so the timing is not always the same. Never earlier: that misses. 0 = off.' })
@@ -9779,33 +9781,59 @@ if HUB_CURRENT ~= 'roguecopy' then
                 local Last, Count = Side:AddLabel('Nothing yet', true), Side:AddLabel('Parried 0 of 0')
 
                 local NAMES = { 'Hit', 'Hit1', 'Hit2', 'Hit3', 'Hit4', 'Hit5', 'Hit6' }
-                local HITS = {} -- [animation id] = { how, times = { seconds into the animation }, who, length }
+                local LUNGE = 13 -- studs a heavy attack or a leap adds to its reach
+                local SWEEP = '86072847204881' -- the monkey throws a bolt that follows you, 110 studs a second
+                local HITS = {} -- [animation id] = { how, times = { seconds into the animation }, who, length }; id .. '+' = in its second phase
                 -- Heavy attacks: the game's own numbers (Dictionaries.CriticalConfig), R6 and R15 animations.
                 for id, at in pairs({ ['81245874952280'] = 0.8, ['72617477186852'] = 0.8, ['129322867576907'] = 0.6, ['140611101381070'] = 0.6,
                     ['92944766412243'] = 0.85, ['86666295128834'] = 0.85, ['99699159294015'] = 0.85, ['136932238120746'] = 0.85 }) do
-                    HITS[id] = { how = 'game', times = { at }, dash = true } -- that is when they dash at you, the blow lands on arrival
+                    HITS[id] = { how = 'game', times = { at }, dash = true, far = LUNGE } -- that is when they dash at you, the blow lands on arrival
                 end
-                -- Staggers, dashes, rolls, deflects, flinches and falls: never attacks.
+                -- Staggers, dashes, rolls, vaults, blocks, parries, flinches and falls: never attacks.
                 for id in ([[135600323261534 110286676402736 95676334581976 117140727732470 96266365766770 103938250932893 105970728064385 126505905273926
                     103387892631060 84314242684475 124488863506491 131228206668200 127519385235206 74829420042241 140627585681594 72415425414724 75732619103620
                     132088293618390 76892383830454 86484833269684 77984100192587 91643917845157 88896553898274 71243971831080 95914945963106 113158737498042
                     118367426665044 108517364653655 86648168815965 104113771289753 72608630218178 72248859833701 118353759331849 131228349927682 110496489312311 89259862432663
-                    114394122426835 85124763531350 127545195875299 130079588857684 85488448168045 135073619543089 81629098406493 97638382950575 97470960401363 116143118339084]]):gmatch('%d+') do
+                    114394122426835 85124763531350 127545195875299 130079588857684 85488448168045 135073619543089 81629098406493 97638382950575 97470960401363 116143118339084
+                    100266740017084 102528234890203 103392442730442 104619875270887 104784419770794 104907215193450 106441637547766 107008107001709 109303637966924 110080035332948
+                    110867504223294 112871816853243 115643686822567 119071409899307 123656907179623 125290000703384 125474942810360 127022494296049 127076241221549 127175038270809
+                    129264600250608 129359269992168 129746795568469 130970454807670 132185042085746 133681719813764 135099350656194 135717631927586 137787397277505 138734214032801
+                    139321564319920 140226092848572 70514364340393 71390054925615 71540575774974 71721485792658 75294296009832 82064220140671 82074729103644 85144922127448
+                    86019931163523 86820899952726 86876847581740 87017585594146 89659046089404 89866072193278 91079512941844 91778137451458 94358164192017 95691948316675 96889697526863
+                    97641524780484 98893819630622]]):gmatch('%d+') do
                     HITS[id] = { how = 'no attack', times = {} }
                 end
+                HITS['114705040037133'] = { how = 'waves', times = {} } -- the monkey's Ground Eruption: see followWaves
+                HITS.wave = { how = 'waves', times = {}, fix = true } -- fix: its time gets corrected, see learnLate
                 -- Mob attacks without a hit mark in the animation. The times come from the game's own effect timelines
                 -- (Effects.Combat.<Mob>VFX), plus 0.06 s: that is when the damage showed up in the user's log.
                 local GAME = {
                     ['112572500646621'] = { 0.95 }, ['72400769535189'] = { 0.96 }, ['98969526696875'] = { 1.1 }, -- Sword Monkey: One, Two, Cleaver (measured)
-                    ['111639517409786'] = { 1.36, 1.58, 1.8, 2.02, 2.24, 2.46, 2.68, 2.9, 3.68 }, -- Dual Frenzy
+                    ['106443916637575'] = { 1 }, [SWEEP] = { 1.02 }, -- its Onigiri (measured) and Sweep: that is when the bolt leaves
+                    ['111639517409786'] = { 1.36, 1.58, 1.8, 2.02, 2.24, 2.46, 2.68, 2.9, 3.25, 3.68 }, -- Dual Frenzy
                     ['119245963389896'] = { 0.81, 1.34 }, ['129486150439896'] = { 0.53, 0.83 }, ['110284082818450'] = { 0.73, 1.29, 2.29 }, -- Scorpion: pinch, sting, slam
+                    ['83271376161698'] = { 0.93, 1.21, 1.48, 1.78, 2.06, 2.34 }, -- its poison barrage, up close
                     ['94593530353958'] = { 1.26 }, ['121721417639741'] = { 1.19, 2.88 }, ['105445506443462'] = { 1.88 }, ['95905192263081'] = { 0.68 }, -- Severed
                     ['71957069768108'] = { 0.64 }, ['104616478935849'] = { 1.46 }, -- Wolf: bite, pounce
-                    ['123405922013954'] = { 0.68, 1.39 }, ['124874877927314'] = { 0.68, 1.39 }, -- Six Arm Puppet: one, two
+                    ['123405922013954'] = { 0.68, 1.39 }, ['124874877927314'] = { 0.68, 1.39 }, ['127664689633537'] = { 1.42 }, -- Silent Doll (SixArmPuppet): one, two, heavy thrust
+                    ['122116512040962'] = { 0.34, 0.95, 1.31, 1.82, 1.94, 2.14, 2.58, 3.37 }, -- its Frenzy
+                    ['115914847550967'] = { 0.32, 0.75, 1.08, 1.23, 1.4, 1.7, 2.07, 2.42, 2.79, 3.21, 3.96 }, -- its Special Frenzy
                 }
+                -- Class skills, which the doll, human mobs and players use (R6 and R15 animation). Most have a hit mark, which is used first.
+                for ids, times in pairs({
+                    ['115911531838151 98838070804165'] = { 0.52 }, ['123134031530701 136356026255738'] = { 0.5, 0.93 }, -- Ichimonji, Double Ichimonji
+                    ['129265798114293 130755496870712'] = { 0.61, 1.03, 1.73 }, ['81757034147886'] = { 0.52 }, -- Sakura Dance, One Mind
+                    ['106164876668768'] = { 0.7 }, ['134193055725937'] = { 0.55 }, ['135708962541456'] = { 0.67 }, -- Iron Lotus, Heartpiercer, Rain of Fate
+                    ['88296719652314'] = { 0.48, 0.55, 0.67, 0.77, 0.88, 1, 1.13 }, ['87238853283616 103190295162777'] = { 0.45, 0.8, 1.2, 1.63 }, -- Harmony Break, Landscape Painting
+                }) do
+                    for id in ids:gmatch('%d+') do GAME[id] = times end
+                end
+                local function set(ids) local out = {}; for id in ids:gmatch('%d+') do out[id] = true end; return out end
                 -- Close attacks whose time is nowhere in the client: being hit once is enough to learn them.
-                local SURE = {}
-                for id in ([[117296885132101 78126678471278 91424299485002 126080436620170 122116512040962 115914847550967 115911531838151 123134031530701 129265798114293]]):gmatch('%d+') do SURE[id] = true end
+                -- Okami bite and lunge, Mogar slam and jump, Bone Wyrm tail, wind, dive and spiral, the doll's pounce.
+                local SURE = set('117296885132101 78126678471278 91424299485002 128541777295173 126080436620170 81022280412735 84250419744080 73342561476705 97703729194523')
+                -- These leap or dash at you, so they reach further: Onigiri, the doll's frenzies and pounce, wolf pounce, Okami lunge.
+                local LEAPS = set('106443916637575 122116512040962 115914847550967 97703729194523 104616478935849 78126678471278')
                 local function remember(id, at, how)
                     local known = HITS[id]
                     if known.how == 'timeline' and how == 'marker' then known.times, known.fix = {}, nil end -- the real thing beats the timeline
@@ -9813,16 +9841,24 @@ if HUB_CURRENT ~= 'roguecopy' then
                     if not known.fix then known.how = how end
                     table.insert(known.times, at)
                 end
+                local late, lateBy = {}, {} -- [animation id] = seconds its blow comes after the time above: used once two swings agree
                 local function hitsOf(id, track)
-                    if not HITS[id] then
-                        HITS[id] = { how = 'unknown', times = {} }
+                    local known, first = HITS[id], id:match('^(%d+)%+$')
+                    if known then return known end
+                    if first then -- second phase: starts with what the first one taught, then learns on its own
+                        known = table.clone(hitsOf(first, track))
+                        known.times, known.who, late[id] = table.clone(known.times), nil, late[first]
+                    else
+                        known = { how = 'unknown', times = {}, far = LEAPS[id] and LUNGE or id == SWEEP and 58, flies = id == SWEEP }
+                        HITS[id] = known
                         for _, name in ipairs(NAMES) do
                             local ok, at = pcall(track.GetTimeOfKeyframe, track, name) -- errors when there is none
                             if ok and type(at) == 'number' then remember(id, at, 'keyframe') end
                         end
-                        if GAME[id] and not HITS[id].times[1] then HITS[id] = { how = 'timeline', times = GAME[id], fix = true } end
+                        if GAME[id] and not known.times[1] then known.how, known.times, known.fix = 'timeline', table.clone(GAME[id]), true end
                     end
-                    return HITS[id]
+                    HITS[id] = known
+                    return known
                 end
 
                 -- ---- pressing block
@@ -9835,14 +9871,13 @@ if HUB_CURRENT ~= 'roguecopy' then
                     return pcall(function() game:GetService('VirtualInputManager'):SendKeyEvent(down, key.KeyCode, false, game) end)
                 end
                 local held -- { at, till, key } while we hold block
-                local function hold(now, till)
+                local function hold(now, till) -- returns why not, or nothing when block is down
                     local act, key = blockAction()
-                    -- the game switches its inputs off in menus, and a block that is already down is yours
-                    if not act or not act.Enabled or not act.Parent.Enabled or act:GetState() then return false end
+                    if not act or not act.Enabled or not act.Parent.Enabled then return 'the game had block switched off' end -- in menus
+                    if act:GetState() then return 'you were holding block' end
                     local fired = pcall(function() act:Fire(true) end) and act:GetState()
-                    if not fired and (not key or UIS:GetFocusedTextBox() or not sendKey(true, key)) then return false end
+                    if not fired and (not key or UIS:GetFocusedTextBox() or not sendKey(true, key)) then return 'could not press the block key' end
                     held = { at = now, till = till, key = not fired and key or nil }
-                    return true
                 end
                 local function letGo()
                     local was = held
@@ -9853,7 +9888,27 @@ if HUB_CURRENT ~= 'roguecopy' then
                     pcall(function() act:Fire(false) end)
                 end
 
-                -- Your M1s wait while a hit is about to land. Only the click is switched off, and never while it is down.
+                -- Dash and slide are actions of the game like block. Jumping has none, so that one is the space bar.
+                local SPACE = { KeyCode = Enum.KeyCode.Space }
+                local tapped -- { till, act or key } while one of them is down
+                local function tapEnd()
+                    local was = tapped
+                    tapped = nil
+                    if was.key then sendKey(false, was.key) else pcall(function() was.act:Fire(false) end) end
+                end
+                local function tap(way, now, hum) -- a short press; false when there is nothing to press
+                    if tapped then tapEnd() end
+                    local act, key = nil, SPACE
+                    if way ~= 'jump' then
+                        act, key = blockAction(way == 'dash' and 'Dash' or 'Slide')
+                        if not act or not act.Enabled or not act.Parent.Enabled then return false end
+                        if pcall(function() act:Fire(true) end) and act:GetState() then tapped = { till = now + 0.05, act = act }; return true end
+                    end
+                    if key and not UIS:GetFocusedTextBox() and not UIS:IsKeyDown(key.KeyCode) and sendKey(true, key) then tapped = { till = now + 0.08, key = key }; return true end
+                    return way == 'jump' and pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+                end
+
+                -- Your M1s wait while it parries. Only the click is switched off, and never while it is down.
                 local paused -- the M1 input we switched off
                 local function pauseM1(want)
                     if paused and not want then paused.Enabled = true; paused = nil end
@@ -9862,7 +9917,7 @@ if HUB_CURRENT ~= 'roguecopy' then
                 end
 
                 -- ---- who can hit us (4 times a second)
-                local near = {} -- [model] = { model, root, animator, name }
+                local near = {} -- [model] = { model, root, hum, animator, name, scale, hp, struck }
                 local function scanNear()
                     local found, who = {}, {}
                     local char = LocalPlayer.Character
@@ -9883,8 +9938,10 @@ if HUB_CURRENT ~= 'roguecopy' then
                         local animator = hum and hum:FindFirstChildOfClass('Animator')
                         if root and animator and hum.Health > 0 and (root.Position - me.Position).Magnitude < 120 and m:GetAttribute('ConjureOwner') ~= LocalPlayer.Name then
                             local ok, scale = pcall(m.GetScale, m)
-                            found[m] = { model = m, root = root, animator = animator, scale = ok and tonumber(scale) or 1, -- no player names: this ends up in the log
-                                name = what == 'player' and 'Player' or tostring(m:GetAttribute('DisplayName') or m:GetAttribute('MobType') or 'Mob') }
+                            local t = near[m] or { model = m, hp = hum.Health, struck = -1 }
+                            t.root, t.hum, t.animator, t.scale = root, hum, animator, ok and tonumber(scale) or 1
+                            t.name = what == 'player' and 'Player' or tostring(m:GetAttribute('DisplayName') or m:GetAttribute('MobType') or 'Mob') -- no player names: this ends up in the log
+                            found[m] = t
                         end
                     end
                     near = found
@@ -9893,8 +9950,35 @@ if HUB_CURRENT ~= 'roguecopy' then
                     v = Vector3.new(v.X, 0, v.Z)
                     return v.Magnitude > 0.01 and v.Unit or nil
                 end
-                -- Will this attack reach us, in so many seconds? If not, also why.
-                local function coming(t, me, left, extra)
+                local function effectsOf(model) -- the folder the game puts a fighter's effects in
+                    local at = workspace
+                    for _, name in ipairs({ 'World', 'Effects', model.Name }) do at = at and at:FindFirstChild(name) end
+                    return at
+                end
+                -- What to do about an attack. Bosses show a sign for it: Block, Parry, Dodge or Jump. Without one it is block, then dash,
+                -- unless the game gives away more: the monkey's ground waves are low rings, and at its Sweep the game itself says "Slide".
+                -- Each attack keeps its own order: a way that fails twice running goes to the back, a real parry puts block first.
+                local SIGNS = { Block = { 'block' }, Parry = { 'block' }, Dodge = { 'dash' }, Jump = { 'jump', 'dash' } }
+                local FIRST = { wave = { 'jump', 'dash', 'block' }, [SWEEP] = { 'slide', 'dash', 'block' } }
+                local OTHER = { 'block', 'dash' }
+                local luck = {} -- [sign, attack and hit] = { list = its order, first = what that started with, lost = { [way] = failures running } }
+                local function wayFor(st, hit) -- returns the way and what we know about this attack
+                    if not on('RQParryDodge') then return 'block' end
+                    local kind, id = st.who.model:GetAttribute('AttackKind'), st.id:match('%d+') or st.id
+                    local key = ('%s %s %s'):format(SIGNS[kind] and kind or 'no sign', id, id == 'wave' and '' or hit)
+                    local list = SIGNS[kind] or FIRST[id] or OTHER
+                    local is = luck[key] or { list = table.clone(list), first = list[1], lost = {} }
+                    luck[key] = is
+                    for _, way in ipairs(is.list) do
+                        if not (st.no and st.no[hit] and st.no[hit][way]) then return way, is end -- no = the game refused that just now
+                    end
+                end
+                local function allowed(t) -- dodging switched off: leave those that ask for it alone
+                    local kind = t.model:GetAttribute('AttackKind')
+                    return on('RQParryDodge') or kind ~= 'Dodge' and kind ~= 'Jump'
+                end
+                -- Will this attack reach us, in so many seconds? If not, also why. way = what we would do about it.
+                local function coming(t, me, left, extra, way)
                     local away = me.Position - t.root.Position
                     local far, dir = away.Magnitude, flat(away)
                     local body = t.root.Size
@@ -9903,17 +9987,25 @@ if HUB_CURRENT ~= 'roguecopy' then
                         local closing = (t.root.AssemblyLinearVelocity - me.AssemblyLinearVelocity):Dot(dir)
                         far = far - math.max(closing, 0) * left
                         if far > 4 * size and t.root.CFrame.LookVector:Dot(dir) < 0.5 then return false, 'not aimed at you' end -- the game's own idea of it
-                        if on('RQParryFront') and me.CFrame.LookVector:Dot(dir) > 0 then return false, 'behind you' end
+                        if way == 'block' and on('RQParryFront') and me.CFrame.LookVector:Dot(dir) > 0 then return false, 'behind you' end
                     end
                     if far > opt('RQParryReach', 12) * size + (extra or 0) then return false, 'out of reach' end
-                    local kind = t.model:GetAttribute('AttackKind') -- the sign bosses show: Block, Parry, Dodge or Jump
-                    return kind ~= 'Dodge' and kind ~= 'Jump', 'sign ' .. tostring(kind)
+                    return allowed(t), 'its sign says dodge or jump'
                 end
                 local function busy(char) -- the game takes no parry from you then
-                    for _, k in ipairs({ 'ActiveSkill', 'Knocked', 'Ragdolled', 'Carried' }) do
-                        if char:GetAttribute(k) then return true end
+                    for k, why in pairs({ ActiveSkill = 'you were using a skill', Knocked = 'you were knocked down', Ragdolled = 'you were knocked down', Carried = 'you were being carried' }) do
+                        if char:GetAttribute(k) then return why end
                     end
-                    return false
+                end
+                -- Burning, poison and bleeding take up to 2 health every half second or so. The game marks them on the character: those are no blows.
+                local function blow(who, lost)
+                    if lost <= 0.5 then return false end
+                    if lost <= 3 then
+                        for name, value in pairs(who:GetAttributes()) do
+                            if value and name:find('^Status_') then return false end
+                        end
+                    end
+                    return true
                 end
                 local function ping() -- there and back, in seconds
                     local ok, ms = pcall(function() return game:GetService('Stats').Network.ServerStatsItem['Data Ping']:GetValue() end)
@@ -9922,30 +10014,106 @@ if HUB_CURRENT ~= 'roguecopy' then
                 end
 
                 -- ---- every frame
-                local playing, tries, log, frames, good, total = {}, {}, {}, 0, 0, 0 -- playing[track] = { id, who, at, seen, done, conns }
-                local LUNGE = 13 -- studs a heavy attack dashes on top of its reach
+                local playing, tries, log, frames, good, total = {}, {}, {}, 0, 0, 0 -- playing[track] = { id, who, at, seen, done, conns, lag, behind, off }
                 local parriedAt, hurtAt, blockedAt = -1, -1, -1
-                local late, lateBy = {}, {} -- [animation id] = seconds its blow came after we expected it: added to the next one, seen once
-                local threat, swingAt, swingFor = false, nil, 0.45 -- a hit is close; when my swing began; how long my swings take
-                local function press(st, hit, left, now, rtt, char)
-                    local dash = HITS[st.id].dash
-                    local till = now + math.max(left + (dash and 0.25 or 0.06), 0.1) -- a dash can arrive late: at least it is blocked
-                    if held and now - held.at < 0.15 then -- one parry covers both
+                local threat, swinging = false, false -- a hit is close; I am in the middle of my own swing
+                local DID = { block = 'pressed', dash = 'dashed', slide = 'slid', jump = 'jumped' }
+                local function note(t, rtt) -- t = { st, hit, left, hitAt, way, luck }: a try. What came of it shows a moment after the hit
+                    local st, known = t.st, HITS[t.st.id]
+                    t.dash, t.fix, t.base, t.name = known.dash, (known.dash or known.fix) and st.id, st.off or late[st.id] or 0, st.who.name
+                    t.line = ('%s %s at %.2f, %s %d ms before, ping %d, sign %s%s%s%s'):format(t.name, st.id, t.hit, DID[t.way], t.left * 1000, rtt * 1000, tostring(st.who.model:GetAttribute('AttackKind')),
+                        known.dash and (', dash +%d ms'):format((st.extra or 0) * 1000) or '', (st.behind or 0) > 0 and (', paused %d ms'):format(st.behind * 1000) or '', swinging and ', mid-swing' or '')
+                    local at = #tries + 1
+                    while at > 1 and tries[at - 1].hitAt > t.hitAt do at = at - 1 end -- a jump goes out long before its hit
+                    table.insert(tries, at, t)
+                end
+                local function press(t, now, rtt, char) -- true when block is down for it, else false and why
+                    local known, left = HITS[t.st.id], t.left
+                    local till = now + math.max(left + (known.dash and 0.25 or 0.06), 0.1) -- a dash can arrive late: at least it is blocked
+                    if held and not held.used and now - held.at < 0.15 then -- one parry covers both
                         held.till = math.max(held.till, till)
                         return true
                     end
-                    if held then letGo(); return false end -- let go of the last one first, this one goes out next frame
-                    if busy(char) or not hold(now, till) then return false end
-                    tries[#tries + 1] = { hitAt = now + left, dash = dash, fix = (dash or HITS[st.id].fix) and st.id, name = st.who.name, line = ('%s %s at %.2f, pressed %d ms before, ping %d, sign %s%s%s'):format(
-                        st.who.name, st.id, hit, left * 1000, rtt * 1000, tostring(st.who.model:GetAttribute('AttackKind')),
-                        dash and (', dash +%d ms'):format((st.extra or 0) * 1000) or '', swingAt and ', mid-swing' or '') }
+                    if held then letGo(); return false, 'still letting go of the last block' end -- this one goes out next frame
+                    local no = busy(char) or char.HumanoidRootPart:FindFirstChild('Dash') and 'you were dashing' or hold(now, till)
+                    if no then return false, no end
+                    note(t, rtt)
                     return true
                 end
+                local function moving(way, me, hum) -- how the game shows that you dash, slide or jump
+                    if way ~= 'jump' then return me:FindFirstChild(way == 'dash' and 'Dash' or 'Slide') ~= nil end
+                    local state = hum:GetState()
+                    return state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Freefall or hum.FloorMaterial == Enum.Material.Air
+                end
+                local function refuse(t) -- on to the next way for this hit
+                    local no = t.st.no or {}
+                    no[t.hit] = no[t.hit] or {}
+                    no[t.hit][t.way], t.st.no = true, no
+                end
+                local going -- the dodge we just pressed, until the game shows whether it lets you
+                local function stepGoing(me, hum, now, rtt)
+                    local off = me.Position - going.from - going.speed * (now - going.at) -- some characters teleport instead: up to 15 studs in 0.09 s
+                    if moving(going.way, me, hum) or going.way == 'dash' and off.Magnitude > 1.5 then note(going, rtt); going.st.done[going.hit] = true
+                    elseif now - going.at < (going.way == 'jump' and 0.1 or 0.025) then return
+                    else refuse(going) end
+                    going = nil
+                end
+                local floorY = 0 -- where you last stood
+                local function dodge(t, now, rtt, char) -- like press, but it takes the game a frame to say yes: see stepGoing
+                    if going then return false, going.st == t.st and going.hit == t.hit and 'the game did not let you ' .. going.way or 'you were dodging something else' end
+                    local me, hum, way, spare = char.HumanoidRootPart, char:FindFirstChildOfClass('Humanoid'), t.way, t.left - rtt -- spare = when it counts where you are
+                    if moving(way, me, hum) then -- you do it already
+                        if way == 'jump' then
+                            local up, rise, g = me.Position.Y - floorY, me.AssemblyLinearVelocity.Y, workspace.Gravity
+                            if up + rise * spare - g / 2 * spare * spare < 3 then -- too low by then: is there time to land and jump again?
+                                local down = (rise + math.sqrt(math.max(rise * rise + 2 * g * up, 0))) / g
+                                if spare - down < 0.15 then refuse(t) end
+                                return false, 'you were in the air'
+                            end
+                        end
+                        t.own = true
+                        note(t, rtt)
+                        return true
+                    end
+                    -- A jump needs a moment to get high enough, and a slide only works while you run.
+                    if spare < (way == 'jump' and 0.12 or 0.02) or way == 'slide' and hum.MoveDirection.Magnitude < 0.1 then refuse(t); return false, 'too late to ' .. way end
+                    local act = blockAction()
+                    if act and act:GetState() and not held then return false, 'you were holding block' end
+                    local no = busy(char)
+                    if no then return false, no end
+                    if way == 'jump' and hum.JumpPower < 40 then return false, 'you could not jump' end -- maybe in a moment: some moves switch it off, and below a quarter of your health each jump is lower than the last
+                    if held and way == 'dash' then letGo() end -- a jump keeps the guard up for whatever that block is for
+                    if tap(way, now, hum) then t.at, t.from, t.speed = now, me.Position, me.AssemblyLinearVelocity; going = t else refuse(t) end
+                    return false, 'the game did not let you ' .. way
+                end
+                -- A dash protects you for about 0.2 s, starting when the server hears of it. A jump has to be at its top when the hit comes.
+                local SOONER = { block = 0, dash = 0.04, slide = 0.17, jump = 0.2 } -- seconds before a block would go out
+                -- This hit will reach you in `left` seconds: block or dodge when it is time. In the middle of your own swing too, the server takes a parry then.
+                local function meet(st, hit, left, now, rtt, char, way, is)
+                    if not way then st.no[hit], threat = nil, true; return end -- all refused: start over, dodge() knows when it is too late
+                    local lead = opt('RQParryEarly', 80) / 1000
+                    st.vary = st.vary or {}
+                    st.vary[hit] = st.vary[hit] or math.random(-opt('RQParryVary', 40), 0) / 1000
+                    local early = rtt + math.max(lead + st.vary[hit], math.min(lead, 0.03)) + SOONER[way] -- never so late that it cannot count
+                    if left > early + (way == 'block' and 0.1 or 0.5) then return end -- the game lets you dodge out of an M1 only in its first 0.3 s
+                    threat = true
+                    if left > early or st.done[hit] then return end
+                    st.whyAt = hit
+                    if st.done[hit] == nil then
+                        st.done[hit] = math.random(100) > opt('RQParryChance', 100) -- true = let it through
+                        st.why = st.done[hit] and 'let through by your parry chance' or nil
+                    end
+                    if not st.done[hit] then
+                        st.done[hit], st.why = (way == 'block' and press or dodge)({ st = st, hit = hit, left = left, hitAt = now + left, way = way, luck = is }, now, rtt, char)
+                    end
+                end
                 local function follow(t, track, me, char, now, rtt)
-                    local id = tostring(track.Animation and track.Animation.AnimationId):match('%d+$') or '?'
-                    local known, st = hitsOf(id, track), playing[track]
+                    local st = playing[track]
+                    local id = st and st.id or tostring(track.Animation and track.Animation.AnimationId):match('%d+$') or '?'
+                    if not st and t.model:GetAttribute('Enchanted') == true then id = id .. '+' end -- the monkey and the doll carry this in their second phase
+                    local known = hitsOf(id, track)
                     if not st then
-                        st = { id = id, who = t, at = 0, done = {}, conns = {} }
+                        st = { id = id, who = t, at = 0, here = 0, done = {}, conns = {}, lag = 0, behind = 0, speed = 1 }
                         playing[track] = st
                         known.who, known.length, known.looped = t.name, track.Length, track.Looped -- idling and walking loop
                         -- No keyframe with that name: a marker says when it passes, so the next one is known.
@@ -9954,63 +10122,127 @@ if HUB_CURRENT ~= 'roguecopy' then
                         end
                     end
                     local pos, speed = track.TimePosition, track.Speed
-                    if pos < st.at - 0.05 then st.done, st.vary = {}, nil end -- the same swing again
-                    st.at, st.seen = pos, frames
+                    if pos < st.at - 0.05 then st.no = nil; st.done, st.vary, st.off, st.stop, st.mine, st.lag = {}, nil, nil, nil, nil, 0 end -- the same swing again
+                    -- Your skills pause what they hit for a moment (hit stop), on your screen only: the server plays on, so the hit comes that much sooner.
+                    local slow = speed < 0.07
+                    if slow then st.stop = st.stop or now end
+                    if st.stop and math.abs(t.struck - st.stop) < 0.2 then st.mine = true end -- it was hurt just then
+                    local pause = st.mine and math.abs(parriedAt - st.stop) > 0.15 and now - st.stop or 0 -- after a parry both stand still for a moment: that one the hit does wait for
+                    if pause > 0.4 then pause = 0 end -- too long for that: the attack itself is waiting
+                    st.behind = st.lag + pause
+                    if not slow then st.lag, st.speed, st.stop, st.mine = st.behind, speed, nil, nil
+                    elseif pause > 0 then speed = st.speed end
+                    st.at, st.here, st.seen = pos, pos + st.behind * st.speed, frames
                     for _, hit in ipairs(known.times) do
-                        local left = speed > 0.01 and (hit - pos) / speed or math.huge
+                        local left = speed > 0.01 and (hit - pos) / speed - st.behind or math.huge
                         if known.dash then -- from the dash to the blow: 78 studs a second until you are inside its 10 stud reach
                             if pos < hit or not st.extra then st.extra = math.clamp(((t.root.Position - me.Position).Magnitude - 10) / 78, 0, 0.3) + (late[id] or 0) end
                             left = left + st.extra
-                        elseif known.fix then
-                            left = left + (late[id] or 0)
+                        else
+                            if known.flies then left = left + math.max((t.root.Position - me.Position).Magnitude - 4, 0) / 110 end
+                            left = left + (st.off or late[id] or 0)
                         end
-                        st.vary = st.vary or {}
-                        if not st.vary[hit] then local v = opt('RQParryVary', 40); st.vary[hit] = math.random(-v, 0) / 1000 end
-                        local early = math.max(opt('RQParryEarly', 80) / 1000 + st.vary[hit], math.min(opt('RQParryEarly', 80) / 1000, 0.03)) -- never so late that it cannot count
-                        local close = left > 0 and left <= rtt + early + swingFor and coming(t, me, left, known.dash and LUNGE)
-                        if close then threat = true end
-                        -- In the middle of my own swing: wait for it to end, but not past the last moment that can still count.
-                        if close and left <= (swingAt and rtt + 0.04 or rtt + early) and not st.done[hit] then
-                            if st.done[hit] == nil then st.done[hit] = math.random(100) > opt('RQParryChance', 100); st.why, st.whyAt = st.done[hit] and 'let through by your parry chance' or nil, hit end -- true = let it through
-                            if not st.done[hit] then st.done[hit] = press(st, hit, left, now, rtt, char); st.why, st.whyAt = not st.done[hit] and 'could not block just then' or nil, hit end
+                        if left > 0 and left < 1 then
+                            local way, is = wayFor(st, hit)
+                            if coming(t, me, left, known.far, way) then meet(st, hit, left, now, rtt, char, way, is) end
+                        end
+                    end
+                end
+                -- Ground waves (the monkey's eruption in its second phase): a ring on the ground grows towards you, and hits when it gets to you.
+                local rings = {} -- [ring] = like playing
+                local function followWaves(t, me, char, now, rtt)
+                    local at = effectsOf(t.model)
+                    for _, ring in ipairs(at and at:GetChildren() or {}) do
+                        if ring.Name == 'End' and ring:IsA('BasePart') then
+                            local wide, away = ring.Size.X / 2, me.Position - ring.Position
+                            local far, dir, st = Vector3.new(away.X, 0, away.Z).Magnitude, flat(away), rings[ring]
+                            if not st then
+                                st = { id = 'wave', who = t, done = {}, hit = far, at = wide, last = now, speed = 0 }
+                                rings[ring] = st
+                            elseif now > st.last then
+                                st.speed, st.at, st.last = (wide - st.at) / (now - st.last), wide, now
+                            end
+                            st.seen = frames
+                            local left = st.speed > 1 and (far - wide) / st.speed + (late.wave or 0) or 0
+                            local way, is = wayFor(st, st.hit)
+                            local behind = way == 'block' and on('RQParryFront') and dir and me.CFrame.LookVector:Dot(dir) > 0
+                            if left > 0 and left < 1 and not behind and allowed(t) then meet(st, st.hit, left, now, rtt, char, way, is) end
                         end
                     end
                 end
                 -- Hurt by an attack we have no time for: note how far into its animation it was.
-                -- The same moment twice is a hit. Damage over time does not line up like that.
-                local maybe = {}
+                -- The same moment twice is a hit. Anything else that hurts does not line up like that.
+                local maybe, empty = {}, {} -- empty[animation id and learned time] = how often in a row nothing came then
+                local function emptyKey(id, hit) return id:match('%d*') .. ' ' .. hit end
                 local function twice(seen, id, value) -- the average, once two of them agree
                     seen[id] = seen[id] or {}
                     for _, was in ipairs(seen[id]) do if math.abs(was - value) < 0.07 then return (was + value) / 2 end end
                     table.insert(seen[id], value)
                 end
-                local function learnLate(now) -- the blow of an attack we pressed for: how far off were we?
+                local function nearest(now, wide, dodged) -- the try that a blow or parry at this moment belongs to; dodged = only dodges (true) or only blocks (false)
                     local best
                     for _, t in ipairs(tries) do
                         local off = math.abs(now - t.hitAt)
-                        if not t.off and off < (t.dash and 0.4 or 0.15) and parriedAt < t.hitAt - 0.15 and (not best or off < math.abs(now - best.hitAt)) then best = t end
+                        if (dodged == nil or dodged == (t.way ~= 'block')) and not t.off and not t.got and off < (t.dash and 0.4 or wide) and (not best or off < math.abs(now - best.hitAt)) then best = t end
                     end
+                    return best
+                end
+                local function learnLate(now, what, dodged) -- the blow of an attack we were ready for (what = hurt, blocked or dodged): how far off were we?
+                    local best = nearest(now, 0.15, dodged)
                     if not best then return false end
-                    best.off = now - best.hitAt
-                    local by = best.fix and twice(lateBy, best.fix, best.off)
-                    if by and math.abs(by) > 0.04 then late[best.fix], lateBy[best.fix] = math.clamp((late[best.fix] or 0) + by, -0.2, 0.4), nil end
+                    best.off, best[what] = now - best.hitAt, now
+                    if held then held.used = true end -- the next blow needs a new press
+                    local is = best.base + best.off
+                    local by = best.fix and not best.st.off and twice(lateBy, best.fix, is) -- one vote per swing
+                    if by and math.abs(by - (late[best.fix] or 0)) > 0.04 then late[best.fix], lateBy[best.fix] = math.clamp(by, -0.2, 0.4), nil end
+                    if math.abs(best.off) > 0.07 then best.st.off = is end -- the rest of this swing will be off by as much
                     return true
                 end
                 local function learnHit(me)
-                    local id, at
+                    local best, two -- two = could be either
                     for _, st in pairs(playing) do
                         if coming(st.who, me, 0) then
-                            local known = HITS[st.id]
-                            for _, hit in ipairs(known.times) do if math.abs(hit - st.at) < 0.15 then return end end -- it was this one
+                            local known, sure = HITS[st.id], SURE[st.id:match('%d+')]
+                            for _, hit in ipairs(known.times) do if math.abs(hit - st.here) < 0.15 or known.flies and st.here > hit then return end end -- it was this one
                             if not known.looped and (known.how == 'unknown' or known.how == 'learned' or known.how == 'timeline') then
-                                if id then return end -- could be either
-                                id, at = st.id, st.at
+                                if not best or sure and not best.sure then best, two = { id = st.id, at = st.here, sure = sure }, false -- a known attack beats a flinch we do not know
+                                elseif sure or not best.sure then two = true end
                             end
                         end
                     end
-                    if not id or at < 0.15 then return end -- nothing hits that fast
-                    local hit = SURE[id] and at or twice(maybe, id, at)
-                    if hit then remember(id, hit, 'learned') end
+                    if not best or two or best.at < 0.15 then return end -- nothing hits that fast
+                    local hit = best.sure and best.at or twice(maybe, best.id, best.at)
+                    if hit then remember(best.id, hit, 'learned'); empty[emptyKey(best.id, hit)] = 0 end
+                end
+                local function checkLearned(id, hit, nothing) -- nothing came at a learned time, twice running: something else hurt you back then
+                    local key = emptyKey(id, hit)
+                    if not empty[key] then return end
+                    empty[key] = nothing and empty[key] + 1 or 0
+                    if empty[key] < 2 then return end
+                    local times = HITS[id].times
+                    local at = table.find(times, hit)
+                    if at then table.remove(times, at) end
+                    empty[key], maybe[id] = nil, nil
+                end
+
+                -- Which way works against which attack. Hurt while the guard took the blow says nothing, nor does a block in the 1.5 s after a failed one: that is no parry.
+                local wasted = -9
+                local function judge(t)
+                    local is, way, failed = t.luck, t.way, t.hurt and not t.guarded and not t.own and math.abs(t.off) < 0.08
+                    if way == 'block' then
+                        if t.hitAt - wasted < 1.6 then failed = false end
+                        if not t.got then wasted = t.hitAt end
+                    end
+                    if not is then return end
+                    local lost, at = is.lost[way] or 0, table.find(is.list, way)
+                    if t.got then lost = -2; table.insert(is.list, 1, table.remove(is.list, at)) -- it can be parried: nothing beats that
+                    elseif t.dodged then lost = -2 -- proven as well: takes more to give up
+                    elseif t.blocked or way ~= 'block' and not t.hurt then lost = math.min(lost, 0)
+                    elseif failed then
+                        lost = lost + 1
+                        if lost >= 2 then lost = 0; table.insert(is.list, table.remove(is.list, at)) end
+                    end
+                    is.lost[way] = lost
                 end
 
                 local function add(line)
@@ -10023,44 +10255,75 @@ if HUB_CURRENT ~= 'roguecopy' then
                     for _, st in pairs(playing) do
                         local known, far = HITS[st.id], (st.who.root.Position - me.Position).Magnitude
                         if not known.looped and known.how ~= 'no attack' and far < 60 and #list < 3 then
-                            local ok, why = coming(st.who, me, 0, known.dash and LUNGE)
-                            list[#list + 1] = ('%s %s at %.2f, %d studs, %s'):format(st.who.name, st.id, st.at, far, st.why and math.abs(st.whyAt - st.at) < 0.2 and st.why or not ok and why or not known.times[1] and 'time not known yet' or 'not expected then')
+                            local ok, why = coming(st.who, me, 0, known.far, (wayFor(st, 0)))
+                            if st.why and math.abs(st.whyAt - st.at) < 0.2 then why = st.why
+                            elseif known.how == 'waves' then why = 'ground wave'
+                            elseif ok then why = known.times[1] and 'not expected then' or 'time not known yet' end
+                            list[#list + 1] = ('%s %s at %.2f, %d studs, sign %s, %s%s'):format(st.who.name, st.id, st.at, far, tostring(st.who.model:GetAttribute('AttackKind')), why,
+                                st.behind > 0 and (', paused %d ms'):format(st.behind * 1000) or '')
                         end
                     end
                     if list[1] then add('hurt, not tried: ' .. table.concat(list, ' + ')) end
                 end
 
-                local health, posture, stamp, tier
+                local health, posture, stamp
+                local dodges, marks, guardedAt = 0, {}, -1 -- marks[part] = the game's sign of a dodge that worked, already counted
                 local function stepParry()
                     local now = os.clock()
                     frames = frames + 1
                     if held and now >= held.till then letGo() end
+                    if tapped and now >= tapped.till then tapEnd() end
                     local char = LocalPlayer.Character
                     local me, hum = char and char:FindFirstChild('HumanoidRootPart'), char and char:FindFirstChildOfClass('Humanoid')
                     threat = false
                     if on('RQParry') and me and hum and hum.Health > 0 then
                         local rtt = ping()
-                        local swinging = char:GetAttribute('SwingStart') ~= nil
-                        if swinging and not swingAt then swingAt = now
-                        elseif swingAt and not swinging then swingFor, swingAt = math.clamp(now - swingAt, 0.2, 0.7), nil end
+                        swinging = char:GetAttribute('SwingStart') ~= nil
+                        if going then stepGoing(me, hum, now, rtt) end
+                        if not moving('jump', me, hum) then floorY = me.Position.Y end
                         for _, t in pairs(near) do
+                            if blow(t.model, t.hp - t.hum.Health) then t.struck = now end
+                            t.hp = t.hum.Health
                             for _, track in ipairs(t.animator:GetPlayingAnimationTracks()) do
                                 if track.IsPlaying and track.Length > 0 then follow(t, track, me, char, now, rtt) end -- 0 = still loading
                             end
+                            followWaves(t, me, char, now, rtt)
                         end
                         -- What the server made of it: your own parry feedback, and your health.
                         local gui = LocalPlayer:FindFirstChildOfClass('PlayerGui')
                         local own = gui and gui:FindFirstChild('Owned')
                         local new = own and own:GetAttribute('ParryFeedbackStamp')
-                        if new ~= stamp then stamp, tier, parriedAt = new, own and own:GetAttribute('ParryTier'), now end
+                        if new ~= stamp then
+                            stamp, parriedAt = new, now
+                            local t = nearest(now, 0.3, false)
+                            if t then
+                                t.tier = own and own:GetAttribute('ParryTier') or 'no tier'
+                                if t.tier ~= 'Bad' then
+                                    t.got = now - t.hitAt
+                                    if t.fix then lateBy[t.fix] = nil end -- its time is right
+                                end
+                            end
+                        end
+                        -- A blow that you dodged leaves a part called Dodge among your effects for two seconds.
+                        local mine, seen = effectsOf(char), {}
+                        for _, part in ipairs(mine and mine:GetChildren() or {}) do
+                            if part.Name == 'Dodge' then
+                                if not marks[part] then learnLate(now, 'dodged', true) end
+                                seen[part] = true
+                            end
+                        end
+                        marks = seen
                         local filled = tonumber(char:GetAttribute('Posture')) -- goes up when you block a blow
-                        if health and hum.Health < health - 0.5 then
+                        local guarded = posture and filled and filled > posture + 0.5
+                        if guarded then guardedAt = now end
+                        if health and blow(char, health - hum.Health) then
                             hurtAt = now
-                            if not learnLate(now) then missed(me); learnHit(me) end
-                        elseif posture and filled and filled > posture + 0.5 and now - parriedAt > 0.15 then blockedAt = now; learnLate(now) end
+                            if not learnLate(now, 'hurt') then missed(me); learnHit(me) end
+                        elseif guarded and now - parriedAt > 0.15 then blockedAt = now; learnLate(now, 'blocked', false) end
+                        for _, t in ipairs(tries) do if t.hurt and math.abs(t.hurt - guardedAt) < 0.1 then t.guarded = true end end
                         posture = filled
                     else
-                        swingAt, posture = nil, nil
+                        posture, going = nil, nil
                     end
                     pauseM1((threat or held) and on('RQParryM1'))
                     health = hum and hum.Health
@@ -10070,31 +10333,37 @@ if HUB_CURRENT ~= 'roguecopy' then
                             playing[track] = nil
                         end
                     end
+                    for ring, st in pairs(rings) do if st.seen ~= frames then rings[ring] = nil end end
                     while tries[1] and now >= tries[1].hitAt + 0.4 do
                         local t = table.remove(tries, 1)
                         local result = 'no parry'
-                        if parriedAt >= t.hitAt - 0.15 then result = tier == 'Bad' and 'bad parry' or tier and ('parried (%s)'):format(tostring(tier)) or 'parried'
+                        if t.got then result = ('parried (%s), landed %+d ms'):format(tostring(t.tier), math.floor(t.got * 1000 + 0.5))
+                        elseif t.tier == 'Bad' then result = 'bad parry'
+                        elseif t.way ~= 'block' then result = t.dodged and 'dodged' or t.hurt and 'got hit' or 'not hit'
                         elseif hurtAt >= t.hitAt - 0.15 then result = 'got hit'
                         elseif blockedAt >= t.hitAt - 0.15 then result = 'blocked' end
-                        if t.off and not result:find('^parried') then result = ('%s, %+d ms off'):format(result, math.floor(t.off * 1000 + 0.5)) end
-                        good, total = good + (result:find('^parried') and 1 or 0), total + 1
+                        judge(t)
+                        checkLearned(t.st.id, t.hit, result == 'no parry')
+                        if t.off then result = ('%s, %+d ms off'):format(result, math.floor(t.off * 1000 + 0.5)) end
+                        good, dodges, total = good + (result:find('^parried') and 1 or 0), dodges + (t.way ~= 'block' and not t.hurt and 1 or 0), total + 1
                         add(t.line .. ': ' .. result)
-                        Last:SetText(t.name .. ': ' .. result)
-                        Count:SetText(('Parried %d of %d'):format(good, total))
+                        Last:SetText(t.name .. ': ' .. (t.way ~= 'block' and DID[t.way] .. ', ' or '') .. result)
+                        Count:SetText(('Parried %d%s of %d'):format(good, dodges > 0 and (', dodged %d'):format(dodges) or '', total))
                     end
                 end
                 Side:AddButton({ Text = 'Copy parry log', Tooltip = 'The last tries and every attack seen so far. Send it along when the timing is off.', Func = function()
-                    local lines, seen = { ('ping %d, press early %d, reach %d, parried %d of %d'):format(ping() * 1000, opt('RQParryEarly', 80), opt('RQParryReach', 12), good, total) }, {}
+                    local lines, seen = { ('ping %d, press early %d, reach %d, parried %d, dodged %d of %d'):format(ping() * 1000, opt('RQParryEarly', 80), opt('RQParryReach', 12), good, dodges, total) }, {}
                     for _, line in ipairs(log) do lines[#lines + 1] = line end
                     for id, known in pairs(HITS) do
                         local at = {}
                         for _, t in ipairs(known.times) do at[#at + 1] = ('%.2f'):format(t) end
                         if late[id] then at[#at + 1] = ('(%+d ms)'):format(math.floor(late[id] * 1000 + 0.5)) end
-                        if known.who and not (known.looped and known.how == 'unknown') then seen[#seen + 1] = ('%s %s, %.2f s long, %s %s'):format(known.who, id, known.length, known.how, table.concat(at, ' ')) end
+                        if known.who and known.how ~= 'no attack' and not (known.looped and known.how == 'unknown') then seen[#seen + 1] = ('%s %s, %.2f s long, %s %s'):format(known.who, id, known.length, known.how, table.concat(at, ' ')) end
                     end
                     table.sort(seen)
-                    lines[#lines + 1] = 'attacks seen:'
+                    lines[#lines + 1] = 'attacks seen (+ = in its second phase):'
                     for _, line in ipairs(seen) do lines[#lines + 1] = line end
+                    for key, is in pairs(luck) do if is.list[1] ~= is.first then lines[#lines + 1] = ('changed: %s, now %s first'):format(key, is.list[1]) end end
                     if not setclipboard then return Library:Notify('This executor cannot copy to the clipboard', 4) end
                     setclipboard(table.concat(lines, '\n'))
                     Library:Notify(('Copied %d tries and %d animations'):format(#log, #seen), 4)
@@ -10109,6 +10378,7 @@ if HUB_CURRENT ~= 'roguecopy' then
                 end))
                 htrack({ Disconnect = function()
                     if held then letGo() end
+                    if tapped then tapEnd() end
                     pauseM1(false)
                     for _, st in pairs(playing) do for _, c in ipairs(st.conns) do c:Disconnect() end end
                 end })

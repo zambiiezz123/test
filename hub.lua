@@ -9770,9 +9770,10 @@ if HUB_CURRENT ~= 'roguecopy' then
                 if Library.SetPref then Library:SetPref('keybinds', true) elseif Library.KeybindFrame then Library.KeybindFrame.Visible = true end
                 Box:AddToggle('RQParryMobs', { Text = 'Mobs and bosses', Default = true })
                 Box:AddToggle('RQParryPlayers', { Text = 'Players', Default = false, Tooltip = 'Riskier: people notice, record and report it. Your squad is left out.' })
+                Box:AddToggle('RQParryFriends', { Text = 'Leave my friends alone', Default = true, Tooltip = 'Never parries or dodges anyone on your Roblox friends list.' })
                 Box:AddToggle('RQParryDodge', { Text = 'Dodge what a block can\'t stop', Default = true, Tooltip = 'Dashes, slides or jumps when the attack shows that sign, or when blocking it failed twice. This moves you: a dash goes where you walk, or straight ahead when you stand still.' })
                 Box:AddToggle('RQParryFront', { Text = 'Only attacks from the front', Default = true, Tooltip = 'For blocking. A dodge works against attacks from behind too.' })
-                Box:AddToggle('RQParryM1', { Text = 'Parry before my M1s', Default = true, Tooltip = 'Your clicks do nothing for about a third of a second while it parries, or up to a second for a dodge, so they cannot get in the way.' })
+                Box:AddToggle('RQParryM1', { Text = 'Parry before my M1s', Default = true, Tooltip = 'Your clicks do nothing for about half a second while it parries, or up to a second for a dodge, so they cannot get in the way.' })
                 Box:AddSlider('RQParryReach', { Text = 'Reach', Default = 12, Min = 4, Max = 40, Rounding = 0, Suffix = ' studs', Tooltip = 'How close an attacker has to be. Big mobs reach further by themselves.' })
                 Box:AddSlider('RQParryEarly', { Text = 'Press early', Default = 80, Min = 0, Max = 250, Rounding = 0, Suffix = ' ms', Tooltip = 'On top of your ping. Raise it if the hit lands first, lower it if you parry too soon.' })
                 Box:AddSlider('RQParryVary', { Text = 'Random timing', Default = 40, Min = 0, Max = 60, Rounding = 0, Suffix = ' ms', Tooltip = 'Presses up to this much later each time, so the timing is not always the same. Never earlier: that misses. 0 = off.' })
@@ -9803,14 +9804,14 @@ if HUB_CURRENT ~= 'roguecopy' then
                     97641524780484 98893819630622]]):gmatch('%d+') do
                     HITS[id] = { how = 'no attack', times = {} }
                 end
-                HITS['114705040037133'] = { how = 'waves', times = {} } -- the monkey's Ground Eruption: see followWaves
+                HITS['114705040037133'] = { how = 'waves', times = { 0.67 }, near = 6 } -- the monkey's Ground Eruption: up close the first wave starts under you, for the others see followWaves
                 HITS.wave = { how = 'waves', times = {}, fix = true } -- fix: its time gets corrected, see learnLate
                 -- Mob attacks without a hit mark in the animation. The times come from the game's own effect timelines
                 -- (Effects.Combat.<Mob>VFX), plus 0.06 s: that is when the damage showed up in the user's log.
                 local GAME = {
                     ['112572500646621'] = { 0.95 }, ['72400769535189'] = { 0.96 }, ['98969526696875'] = { 1.1 }, -- Sword Monkey: One, Two, Cleaver (measured)
                     ['106443916637575'] = { 1 }, [SWEEP] = { 1.02 }, -- its Onigiri (measured) and Sweep: that is when the bolt leaves
-                    ['111639517409786'] = { 1.36, 1.58, 1.8, 2.02, 2.24, 2.46, 2.68, 2.9, 3.25, 3.68 }, -- Dual Frenzy
+                    ['111639517409786'] = { 1.36, 1.58, 1.8, 2.02, 2.24, 2.46, 2.68, 2.9, 3.16, 3.68 }, -- Dual Frenzy
                     ['119245963389896'] = { 0.81, 1.34 }, ['129486150439896'] = { 0.53, 0.83 }, ['110284082818450'] = { 0.73, 1.29, 2.29 }, -- Scorpion: pinch, sting, slam
                     ['83271376161698'] = { 0.93, 1.21, 1.48, 1.78, 2.06, 2.34 }, -- its poison barrage, up close
                     ['94593530353958'] = { 1.26 }, ['121721417639741'] = { 1.19, 2.88 }, ['105445506443462'] = { 1.88 }, ['95905192263081'] = { 0.68 }, -- Severed
@@ -9917,6 +9918,18 @@ if HUB_CURRENT ~= 'roguecopy' then
                 end
 
                 -- ---- who can hit us (4 times a second)
+                local pals = setmetatable({}, { __mode = 'k' }) -- [player] = on your Roblox friends list
+                local function isPal(p) -- Roblox has to be asked and that takes a moment: until then they are left alone
+                    if pals[p] == nil then
+                        pals[p] = true
+                        task.spawn(function()
+                            local ok, yes = pcall(function() return LocalPlayer:IsFriendsWith(p.UserId) end)
+                            pals[p] = ok and yes == true
+                            if not ok then task.wait(30); pals[p] = nil end -- ask again
+                        end)
+                    end
+                    return pals[p]
+                end
                 local near = {} -- [model] = { model, root, hum, animator, name, scale, hp, struck }
                 local function scanNear()
                     local found, who = {}, {}
@@ -9929,7 +9942,7 @@ if HUB_CURRENT ~= 'roguecopy' then
                         for _, p in ipairs(Players:GetPlayers()) do
                             local squad = p:GetAttribute('Squad')
                             local friend = p == LocalPlayer or squad ~= nil and squad == LocalPlayer:GetAttribute('Squad')
-                            if p.Character then who[p.Character] = on('RQParryPlayers') and not friend and 'player' or nil end
+                            if p.Character then who[p.Character] = on('RQParryPlayers') and not friend and not (on('RQParryFriends') and isPal(p)) and 'player' or nil end
                         end
                     end
                     for m, what in pairs(who) do
@@ -9959,7 +9972,7 @@ if HUB_CURRENT ~= 'roguecopy' then
                 -- unless the game gives away more: the monkey's ground waves are low rings, and at its Sweep the game itself says "Slide".
                 -- Each attack keeps its own order: a way that fails twice running goes to the back, a real parry puts block first.
                 local SIGNS = { Block = { 'block' }, Parry = { 'block' }, Dodge = { 'dash' }, Jump = { 'jump', 'dash' } }
-                local FIRST = { wave = { 'jump', 'dash', 'block' }, [SWEEP] = { 'slide', 'dash', 'block' } }
+                local FIRST = { wave = { 'jump', 'dash', 'block' }, ['114705040037133'] = { 'jump', 'dash', 'block' }, [SWEEP] = { 'slide', 'dash', 'block' } }
                 local OTHER = { 'block', 'dash' }
                 local luck = {} -- [sign, attack and hit] = { list = its order, first = what that started with, lost = { [way] = failures running } }
                 local function wayFor(st, hit) -- returns the way and what we know about this attack
@@ -9987,7 +10000,7 @@ if HUB_CURRENT ~= 'roguecopy' then
                         local closing = (t.root.AssemblyLinearVelocity - me.AssemblyLinearVelocity):Dot(dir)
                         far = far - math.max(closing, 0) * left
                         if far > 4 * size and t.root.CFrame.LookVector:Dot(dir) < 0.5 then return false, 'not aimed at you' end -- the game's own idea of it
-                        if way == 'block' and on('RQParryFront') and me.CFrame.LookVector:Dot(dir) > 0 then return false, 'behind you' end
+                        if way == 'block' and on('RQParryFront') and far > 5 and me.CFrame.LookVector:Dot(dir) > 0 then return false, 'behind you' end
                     end
                     if far > opt('RQParryReach', 12) * size + (extra or 0) then return false, 'out of reach' end
                     return allowed(t), 'its sign says dodge or jump'
@@ -10020,6 +10033,7 @@ if HUB_CURRENT ~= 'roguecopy' then
                 local DID = { block = 'pressed', dash = 'dashed', slide = 'slid', jump = 'jumped' }
                 local function note(t, rtt) -- t = { st, hit, left, hitAt, way, luck }: a try. What came of it shows a moment after the hit
                     local st, known = t.st, HITS[t.st.id]
+                    t.mid = swinging
                     t.dash, t.fix, t.base, t.name = known.dash, (known.dash or known.fix) and st.id, st.off or late[st.id] or 0, st.who.name
                     t.line = ('%s %s at %.2f, %s %d ms before, ping %d, sign %s%s%s%s'):format(t.name, st.id, t.hit, DID[t.way], t.left * 1000, rtt * 1000, tostring(st.who.model:GetAttribute('AttackKind')),
                         known.dash and (', dash +%d ms'):format((st.extra or 0) * 1000) or '', (st.behind or 0) > 0 and (', paused %d ms'):format(st.behind * 1000) or '', swinging and ', mid-swing' or '')
@@ -10095,7 +10109,7 @@ if HUB_CURRENT ~= 'roguecopy' then
                     st.vary = st.vary or {}
                     st.vary[hit] = st.vary[hit] or math.random(-opt('RQParryVary', 40), 0) / 1000
                     local early = rtt + math.max(lead + st.vary[hit], math.min(lead, 0.03)) + SOONER[way] -- never so late that it cannot count
-                    if left > early + (way == 'block' and 0.1 or 0.5) then return end -- the game lets you dodge out of an M1 only in its first 0.3 s
+                    if left > early + (way == 'block' and 0.3 or 0.5) then return end -- in the middle of an M1 some parries fail (user's log: 2 of 13, else 0 of 12), and the game lets you dodge out of an M1 only in its first 0.3 s
                     threat = true
                     if left > early or st.done[hit] then return end
                     st.whyAt = hit
@@ -10142,7 +10156,7 @@ if HUB_CURRENT ~= 'roguecopy' then
                             if known.flies then left = left + math.max((t.root.Position - me.Position).Magnitude - 4, 0) / 110 end
                             left = left + (st.off or late[id] or 0)
                         end
-                        if left > 0 and left < 1 then
+                        if left > 0 and left < 1 and not (known.near and (t.root.Position - me.Position).Magnitude > known.near) then
                             local way, is = wayFor(st, hit)
                             if coming(t, me, left, known.far, way) then meet(st, hit, left, now, rtt, char, way, is) end
                         end
@@ -10157,10 +10171,11 @@ if HUB_CURRENT ~= 'roguecopy' then
                             local wide, away = ring.Size.X / 2, me.Position - ring.Position
                             local far, dir, st = Vector3.new(away.X, 0, away.Z).Magnitude, flat(away), rings[ring]
                             if not st then
-                                st = { id = 'wave', who = t, done = {}, hit = far, at = wide, last = now, speed = 0 }
+                                st = { id = 'wave', who = t, done = {}, hit = far, at = wide, last = now, speed = 0, first = wide, born = now, top = 0 }
                                 rings[ring] = st
                             elseif now > st.last then
                                 st.speed, st.at, st.last = (wide - st.at) / (now - st.last), wide, now
+                                st.top = math.max(st.top, st.speed)
                             end
                             st.seen = frames
                             local left = st.speed > 1 and (far - wide) / st.speed + (late.wave or 0) or 0
@@ -10192,6 +10207,8 @@ if HUB_CURRENT ~= 'roguecopy' then
                     if not best then return false end
                     best.off, best[what] = now - best.hitAt, now
                     if held then held.used = true end -- the next blow needs a new press
+                    -- Damage shows up about 0.1 s after the blow that a block missed (user's log): that does not mean the attack is late.
+                    if what == 'hurt' and best.way == 'block' and not best.dash and best.off > 0 and best.off < 0.15 then return true end
                     local is = best.base + best.off
                     local by = best.fix and not best.st.off and twice(lateBy, best.fix, is) -- one vote per swing
                     if by and math.abs(by - (late[best.fix] or 0)) > 0.04 then late[best.fix], lateBy[best.fix] = math.clamp(by, -0.2, 0.4), nil end
@@ -10228,7 +10245,7 @@ if HUB_CURRENT ~= 'roguecopy' then
                 -- Which way works against which attack. Hurt while the guard took the blow says nothing, nor does a block in the 1.5 s after a failed one: that is no parry.
                 local wasted = -9
                 local function judge(t)
-                    local is, way, failed = t.luck, t.way, t.hurt and not t.guarded and not t.own and math.abs(t.off) < 0.08
+                    local is, way, failed = t.luck, t.way, t.hurt and not t.guarded and not t.own and t.off > -0.08 and t.off < (t.way == 'block' and 0.15 or 0.08) and not (t.mid and t.way == 'block') -- mid-swing a parry can fail for that reason alone
                     if way == 'block' then
                         if t.hitAt - wasted < 1.6 then failed = false end
                         if not t.got then wasted = t.hitAt end
@@ -10267,6 +10284,7 @@ if HUB_CURRENT ~= 'roguecopy' then
                 end
 
                 local health, posture, stamp
+                local lastWave = -9
                 local dodges, marks, guardedAt = 0, {}, -1 -- marks[part] = the game's sign of a dodge that worked, already counted
                 local function stepParry()
                     local now = os.clock()
@@ -10333,7 +10351,13 @@ if HUB_CURRENT ~= 'roguecopy' then
                             playing[track] = nil
                         end
                     end
-                    for ring, st in pairs(rings) do if st.seen ~= frames then rings[ring] = nil end end
+                    for ring, st in pairs(rings) do
+                        if st.seen ~= frames then
+                            rings[ring] = nil
+                            add(('wave %d ms after the last: from %.1f to %.1f studs, %d a second, you were %.1f away'):format(math.min(st.born - lastWave, 9) * 1000, st.first, st.at, st.top, st.hit))
+                            lastWave = st.born
+                        end
+                    end
                     while tries[1] and now >= tries[1].hitAt + 0.4 do
                         local t = table.remove(tries, 1)
                         local result = 'no parry'
@@ -10808,6 +10832,173 @@ if HUB_CURRENT ~= 'roguecopy' then
             :AddButton({ Text = 'Stop', Func = function() if tweenStop then tweenStop() end end })
         TweenBox:AddLabel('Tween key'):AddKeyPicker('UTweenKey', { Default = 'None', Mode = 'Toggle', Text = 'Tween to player' })
         TweenBox:AddLabel('Stop key'):AddKeyPicker('UTweenStopKey', { Default = 'None', Mode = 'Toggle', Text = 'Stop tween' })
+
+        -- ---- Clothing template grabber --------------------------------------
+        -- A catalog Shirt/Pants id points at a tiny Shirt/Pants object whose
+        -- ShirtTemplate/PantsTemplate holds the real image id. Resolve that,
+        -- download the image and save it to workspace/GameHub_Universal/templates.
+        local ClothBox = Tab:AddLeftGroupbox('Clothing template')
+        ClothBox:AddLabel('Paste a Shirt / Pants / T-Shirt catalog id (or an image id) and save the original template as a PNG.', true)
+        local ClothStatus = ClothBox:AddLabel('Idle', true)
+        ClothBox:AddInput('UClothId', { Text = 'Clothing id', Default = '', Numeric = false, Finished = false, Placeholder = 'e.g. 1234567890 or catalog link' })
+        ClothBox:AddDropdown('UClothPlayer', { SpecialType = 'Player', Values = {}, AllowNull = true, Text = 'Or grab from player' })
+
+        local TEMPLATE_DIR = 'GameHub_Universal/templates'
+        local function cStatus(s) if ClothStatus then ClothStatus:SetText(s) end end
+        local function idOf(s) s = tostring(s or ''); return s:match('id=(%d+)') or s:match('/(%d+)/') or s:match('(%d+)') end
+
+        -- catalog id -> { {kind, imageId}, ... }; an id that is already an image falls through
+        local function resolveTemplates(id)
+            local ok, objs = pcall(function() return game:GetObjects('rbxassetid://' .. id) end)
+            local out = {}
+            if ok and type(objs) == 'table' then
+                for _, root in ipairs(objs) do
+                    local list = { root }
+                    for _, d in ipairs(root:GetDescendants()) do table.insert(list, d) end
+                    for _, o in ipairs(list) do
+                        if o:IsA('Shirt') then table.insert(out, { 'Shirt', idOf(o.ShirtTemplate) })
+                        elseif o:IsA('Pants') then table.insert(out, { 'Pants', idOf(o.PantsTemplate) })
+                        elseif o:IsA('ShirtGraphic') then table.insert(out, { 'TShirt', idOf(o.Graphic) })
+                        elseif o:IsA('Decal') then table.insert(out, { 'Decal', idOf(o.Texture) }) end
+                    end
+                end
+            end
+            if #out == 0 then table.insert(out, { 'Image', id }) end -- maybe already an image id
+            return out
+        end
+
+        local function httpGet(url)
+            local ok, body = pcall(function() return game:HttpGet(url) end)
+            if ok and type(body) == 'string' and #body > 0 then return body end
+            local req = (syn and syn.request) or http_request or request or (http and http.request)
+            if req then
+                local ok2, res = pcall(req, { Url = url, Method = 'GET' })
+                if ok2 and res and (res.StatusCode or 200) < 400 and type(res.Body) == 'string' and #res.Body > 0 then return res.Body end
+            end
+            return nil
+        end
+        local function sniff(b)
+            if b:sub(1, 8) == '\137PNG\r\n\26\n' then return 'png' end
+            if b:sub(1, 3) == '\255\216\255' then return 'jpg' end
+            if b:sub(1, 4) == 'RIFF' and b:sub(9, 12) == 'WEBP' then return 'webp' end
+            return nil
+        end
+        local function downloadImage(imageId)
+            local body = httpGet('https://assetdelivery.roblox.com/v1/asset/?id=' .. imageId)
+            if body and sniff(body) then return body end
+            -- v2 hands back JSON with a CDN location
+            local j = httpGet('https://assetdelivery.roblox.com/v2/asset/?id=' .. imageId)
+            if j then
+                local ok, data = pcall(function() return game:GetService('HttpService'):JSONDecode(j) end)
+                local loc = ok and data and data.locations and data.locations[1] and data.locations[1].location
+                if loc then body = httpGet(loc); if body and sniff(body) then return body end end
+            end
+            return nil
+        end
+
+        local function saveTemplates(list, label)
+            if not writefile then cStatus('Executor has no writefile'); return end
+            pcall(function()
+                if isfolder and not isfolder('GameHub_Universal') then makefolder('GameHub_Universal') end
+                if isfolder and not isfolder(TEMPLATE_DIR) then makefolder(TEMPLATE_DIR) end
+            end)
+            local saved, failed = {}, {}
+            for _, t in ipairs(list) do
+                local kind, imageId = t[1], t[2]
+                if imageId then
+                    local body = downloadImage(imageId)
+                    if body then
+                        local path = ('%s/%s_%s_%s.%s'):format(TEMPLATE_DIR, label, kind, imageId, sniff(body))
+                        local ok = pcall(writefile, path, body)
+                        table.insert(ok and saved or failed, ok and path or imageId)
+                    else
+                        table.insert(failed, imageId)
+                    end
+                end
+            end
+            if #saved > 0 then
+                cStatus('Saved ' .. #saved .. ': ' .. table.concat(saved, ', '))
+                Library:Notify('Template saved to workspace/' .. TEMPLATE_DIR, 4)
+            end
+            if #failed > 0 then
+                local urls = {}
+                for _, i in ipairs(failed) do table.insert(urls, 'https://assetdelivery.roblox.com/v1/asset/?id=' .. i) end
+                if setclipboard then pcall(setclipboard, table.concat(urls, '\n')) end
+                cStatus((#saved > 0 and ('Saved ' .. #saved .. '. ') or '') .. 'Download blocked for image id ' .. table.concat(failed, ', ')
+                    .. ' - link copied, open it in a logged-in browser and rename to .png')
+                print('[Reverie] template image ids: ' .. table.concat(failed, ', '))
+            end
+            if #saved == 0 and #failed == 0 then cStatus('No template found') end
+        end
+
+        ClothBox:AddButton({ Text = 'Save template from id', Func = function()
+            local id = idOf(Options.UClothId and Options.UClothId.Value)
+            if not id then Library:Notify('Enter a clothing id first', 2); return end
+            cStatus('Resolving ' .. id .. '...')
+            task.spawn(function() saveTemplates(resolveTemplates(id), id) end)
+        end })
+        ClothBox:AddButton({ Text = "Save player's clothing", Func = function()
+            local name = Options.UClothPlayer and Options.UClothPlayer.Value
+            local p = name and name ~= '' and Players:FindFirstChild(name)
+            local char = p and p.Character
+            if not char then Library:Notify('Pick a spawned player first', 2); return end
+            local list = {}
+            for _, o in ipairs(char:GetChildren()) do
+                if o:IsA('Shirt') then table.insert(list, { 'Shirt', idOf(o.ShirtTemplate) })
+                elseif o:IsA('Pants') then table.insert(list, { 'Pants', idOf(o.PantsTemplate) })
+                elseif o:IsA('ShirtGraphic') then table.insert(list, { 'TShirt', idOf(o.Graphic) }) end
+            end
+            if #list == 0 then cStatus(p.Name .. ' has no classic clothing (layered clothing has no template)'); return end
+            cStatus('Downloading ' .. p.Name .. "'s clothing...")
+            task.spawn(function() saveTemplates(list, p.Name) end)
+        end })
+
+        -- ---- Hair color: hex of a player's hair accessories -----------------
+        -- Hair tint lives in one of: Handle.Color (MeshPart), SpecialMesh.VertexColor
+        -- (multiplies the texture), or SurfaceAppearance.Color. If all are white the
+        -- color is baked into the texture image, so the texture id is given instead.
+        local HairBox = Tab:AddLeftGroupbox('Hair color')
+        local HairStatus = HairBox:AddLabel('Pick a player', true)
+        HairBox:AddDropdown('UHairPlayer', { SpecialType = 'Player', Values = {}, AllowNull = true, Text = 'Player' })
+        local function hex(c) return ('#%02X%02X%02X'):format(math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5)) end
+        local function isWhite(c) return c.R > 0.99 and c.G > 0.99 and c.B > 0.99 end
+        local function isHair(acc)
+            local ok, t = pcall(function() return acc.AccessoryType end)
+            if ok and t == Enum.AccessoryType.Hair then return true end
+            local h = acc:FindFirstChild('Handle')
+            return acc.Name:lower():find('hair') ~= nil or (h and h:FindFirstChild('HairAttachment') ~= nil)
+        end
+        HairBox:AddButton({ Text = 'Get hair color', Func = function()
+            local name = Options.UHairPlayer and Options.UHairPlayer.Value
+            local p = (name and name ~= '' and Players:FindFirstChild(name)) or LocalPlayer
+            local char = p.Character
+            if not char then Library:Notify('That player is not spawned', 2); return end
+            local lines, copy = {}, {}
+            for _, acc in ipairs(char:GetChildren()) do
+                local h = acc:IsA('Accessory') and isHair(acc) and acc:FindFirstChild('Handle')
+                if h then
+                    local col, src, tex
+                    local sa = h:FindFirstChildOfClass('SurfaceAppearance')
+                    local sm = h:FindFirstChildOfClass('SpecialMesh')
+                    if sa and not isWhite(sa.Color) then col, src = sa.Color, 'surface' end
+                    if not col and sm and not isWhite(Color3.new(sm.VertexColor.X, sm.VertexColor.Y, sm.VertexColor.Z)) then
+                        col, src = Color3.new(sm.VertexColor.X, sm.VertexColor.Y, sm.VertexColor.Z), 'tint'
+                    end
+                    if not col and h:IsA('MeshPart') and not isWhite(h.Color) and h.TextureID == '' then col, src = h.Color, 'part' end
+                    tex = (sa and sa.ColorMap ~= '' and sa.ColorMap) or (h:IsA('MeshPart') and h.TextureID ~= '' and h.TextureID) or (sm and sm.TextureId ~= '' and sm.TextureId) or nil
+                    if col then
+                        lines[#lines + 1] = ('%s: %s (%s)'):format(acc.Name, hex(col), src)
+                        copy[#copy + 1] = hex(col)
+                    else
+                        lines[#lines + 1] = ('%s: color is in the texture%s'):format(acc.Name, tex and (' ' .. (tex:match('%d+') or tex)) or '')
+                        if tex then copy[#copy + 1] = tex:match('%d+') or tex end
+                    end
+                end
+            end
+            if #lines == 0 then HairStatus:SetText(p.Name .. ' has no hair accessory'); return end
+            HairStatus:SetText(table.concat(lines, '\n'))
+            if setclipboard and #copy > 0 then pcall(setclipboard, table.concat(copy, ' ')); Library:Notify('Copied: ' .. table.concat(copy, ' '), 4) end
+        end })
 
         -- ---- Fly ------------------------------------------------------------
         local flyVel, flyGyro
